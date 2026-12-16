@@ -57,7 +57,8 @@ test('calendar list --live defaults to the local week of now and returns the eve
 
   assert.equal(run.code, 0, run.stderr);
   const data = JSON.parse(run.stdout).data;
-  assert.deepEqual(data.map((event: { subject: string }) => event.subject), ['Daily standup', 'Planning', 'Holiday']);
+  // The fixture's all-day event is not in this week, so the command drops it.
+  assert.deepEqual(data.map((event: { subject: string }) => event.subject), ['Daily standup', 'Planning']);
   // runTestCli's now is 2026-01-02T03:04:05Z: a Thursday or Friday locally, in the week of Monday 2025-12-29.
   const body = owaRequest(calls[0]).Body;
   assert.equal(body.RangeStart, localMidnight(2025, 12, 29));
@@ -69,10 +70,17 @@ test('calendar list --live --from/--to covers whole local days and renders a tab
 
   assert.equal(run.code, 0, run.stderr);
   assert.match(run.stdout, /Planning\s+Bob Example\s+tentative\s+event-planning/);
-  assert.match(run.stdout, /all day\s+Holiday\s+you\s+organizer/);
   const body = owaRequest(calls[0]).Body;
   assert.equal(body.RangeStart, localMidnight(2026, 11, 25));
   assert.equal(body.RangeEnd, localMidnight(2026, 11, 27));
+});
+
+test('calendar list keeps an all-day event on its own date in any timezone', async () => {
+  const holiday = async (day: string) => (await calendar(['calendar', 'list', '--live', '--from', day, '--to', day], [viewRoute])).run.stdout;
+
+  assert.match(await holiday('2026-11-27'), /2026-11-27\s+all day\s+Holiday\s+you\s+organizer/);
+  assert.doesNotMatch(await holiday('2026-11-26'), /Holiday/);
+  assert.doesNotMatch(await holiday('2026-11-28'), /Holiday/);
 });
 
 test('calendar list rejects malformed or reversed dates before calling Outlook', async () => {

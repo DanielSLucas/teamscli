@@ -158,6 +158,7 @@ export interface CalendarEvent {
   subject: string | null;
   startAt: string;
   endAt: string;
+  /** All-day events are dates: `startAt` and `endAt` are midnight UTC of the first day and of the day after the last. */
   isAllDay: boolean;
   organizer: CalendarPerson | null;
   myResponse: CalendarResponse;

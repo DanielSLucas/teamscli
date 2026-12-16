@@ -115,7 +115,7 @@ function forwardLabel({ forwardedFrom }: Message): string {
 export function renderCalendarEvents(events: CalendarEvent[]): string {
   if (events.length === 0) return 'No events.';
   return table(events.map((event) => ({
-    date: formatTime(event.startAt).slice(0, 10),
+    date: eventDate(event),
     time: eventTime(event),
     subject: `${event.isCancelled ? '[cancelled] ' : ''}${oneLine(event.subject ?? '(no subject)')}`,
     organizer: event.isOrganizer ? 'you' : oneLine(event.organizer?.name ?? event.organizer?.email ?? '-'),
@@ -128,7 +128,7 @@ export function renderCalendarEventDetail(event: CalendarEventDetail): string {
   const organizer = event.organizer ? personLabel(event.organizer.name, event.organizer.email) : '-';
   return [
     `${event.isCancelled ? '[cancelled] ' : ''}${oneLine(event.subject ?? '(no subject)')}`,
-    `${formatTime(event.startAt).slice(0, 10)} ${eventTime(event)}${event.isRecurring ? ' (recurring)' : ''}`,
+    `${eventDate(event)} ${eventTime(event)}${event.isRecurring ? ' (recurring)' : ''}`,
     `organizer     ${organizer}`,
     `your answer   ${event.myResponse}`,
     ...(event.location === null ? [] : [`location      ${oneLine(event.location)}`]),
@@ -147,6 +147,11 @@ export function renderOnlineMeeting(meeting: OnlineMeeting): string {
     `join   ${meeting.shortJoinUrl ?? meeting.joinUrl}`,
     ...(meeting.chatId === null ? [] : [`chat   ${meeting.chatId}`]),
   ].join('\n');
+}
+
+/** All-day events are dates, which Outlook sends as midnight UTC: converting them to local time would change the day. */
+function eventDate({ startAt, isAllDay }: CalendarEvent): string {
+  return (isAllDay ? startAt : formatTime(startAt)).slice(0, 10);
 }
 
 /** `09:00–09:15` in the local timezone, or `all day`. */

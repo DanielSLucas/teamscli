@@ -242,7 +242,7 @@ The Outlook calendar the Teams Calendar app shows. `sync` stores the events from
 - **Usage:** `teamscli calendar list [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--live]`
 - **Options:** Local days, `--to` inclusive. Default: Monday to Sunday of the current week; `--from` alone covers seven days. `--live` reads from Outlook now instead of the local store, for any date.
 - **Example:** `teamscli --json calendar list --from 2026-11-23 --to 2026-11-27`
-- **Output:** `{ id, subject, startAt, endAt, isAllDay, organizer: { name, email }, myResponse, isOrganizer, isOnlineMeeting, isRecurring, isCancelled, location, chatId }`. `myResponse` is `accepted`, `tentative`, `declined`, `none` or `organizer`. `chatId` is the meeting chat, usable with `messages list` and `send text` once synced.
+- **Output:** `{ id, subject, startAt, endAt, isAllDay, organizer: { name, email }, myResponse, isOrganizer, isOnlineMeeting, isRecurring, isCancelled, location, chatId }`. `myResponse` is `accepted`, `tentative`, `declined`, `none` or `organizer`. For all-day events `startAt` and `endAt` are dates at midnight UTC (`endAt` is the day after the last one); do not convert them to local time. `chatId` is the meeting chat, usable with `messages list` and `send text` once synced.
 - **Changes:** No. Without `--live` it works offline and signed out, with the state of the last `sync`.
 - **Exit codes:** `0`, `1`, `2`, `5` if the calendar is not synced yet or the days are outside the stored window; with `--live`, `0`, `1`, `2`, `3`, `7`, `8`.
 

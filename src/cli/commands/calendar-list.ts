@@ -28,8 +28,12 @@ const command: Command<CalendarEvent[]> = {
     if (to < from) throw new CliError('usage', '--to must not be before --from.');
     const startAt = from.toISOString();
     const endAt = addDays(to, 1).toISOString();
-    if (values.live !== true) return listStored(ctx, startAt, endAt);
-    return listEvents(createTeamsClient({ fetch: ctx.fetch, session: teamsSession(ctx) }), startAt, endAt);
+    const events = values.live === true
+      ? await listEvents(createTeamsClient({ fetch: ctx.fetch, session: teamsSession(ctx) }), startAt, endAt)
+      : listStored(ctx, startAt, endAt);
+    // All-day events are dates sent as midnight UTC, so the range in local time also catches the neighbouring day's.
+    const [firstDay, dayAfter] = [formatTime(startAt).slice(0, 10), formatTime(endAt).slice(0, 10)];
+    return events.filter((event) => !event.isAllDay || (event.startAt.slice(0, 10) < dayAfter && event.endAt.slice(0, 10) > firstDay));
   },
   render: renderCalendarEvents,
 };
