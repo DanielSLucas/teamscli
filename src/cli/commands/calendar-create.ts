@@ -1,5 +1,9 @@
+import { existsSync } from 'node:fs';
 import { CliError } from '../../errors.ts';
 import type { CalendarEventDetail } from '../../models.ts';
+import { databasePath } from '../../runtime/paths.ts';
+import { upsertCalendarEvent } from '../../store/calendar.ts';
+import { openDatabase } from '../../store/database.ts';
 import { createEvent } from '../../teams/calendar.ts';
 import { createTeamsClient } from '../../teams/client.ts';
 import type { Command } from '../command.ts';
@@ -45,7 +49,7 @@ const command: Command<CalendarEventDetail> = {
     const session = teamsSession(ctx);
     const mailbox = await session.userPrincipalName();
     if (!mailbox) throw new CliError('auth_required', 'The login does not say which mailbox is yours; run "teamscli auth" again.');
-    return createEvent(createTeamsClient({ fetch: ctx.fetch, session }), mailbox, {
+    const event = {
       subject,
       startAt: start.toISOString(),
       endAt: end.toISOString(),
@@ -53,7 +57,17 @@ const command: Command<CalendarEventDetail> = {
       optionalAttendees: emails(values.optional, '--optional'),
       description: typeof values.description === 'string' && values.description.trim() ? values.description : null,
       online: values['no-teams'] !== true,
-    });
+    };
+    const path = databasePath(ctx.home, ctx.account);
+    // Opened before the invitations go out: a store problem must not look like a failed create.
+    const db = existsSync(path) ? openDatabase(path) : null;
+    try {
+      const created = await createEvent(createTeamsClient({ fetch: ctx.fetch, session }), mailbox, event);
+      if (db) upsertCalendarEvent(db, created);
+      return created;
+    } finally {
+      db?.close();
+    }
   },
   render: renderCalendarEventDetail,
 };

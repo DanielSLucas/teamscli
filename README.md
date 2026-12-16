@@ -67,7 +67,7 @@ See [using teamscli with agents](docs/agents.md) for safe access patterns.
 | New channel posts | Not supported yet; endpoint discovery is pending. |
 | Mentions | Not implemented or validated yet. |
 | Verified quoted references | Not validated. The current chat `--quote` option sends a quote that Teams treats as unverified. |
-| Calendar (list, show, RSVP, Meet now, create event) | Validated live on 2026-11-25 against the Outlook calendar the Teams Calendar app embeds, with an authorized test invitation and attendee. Cancelling and editing events are not supported. |
+| Calendar (list, show, RSVP, Meet now, create event) | `sync` stores the event list for offline reading; the rest is online. Validated live on 2026-11-25 against the Outlook calendar the Teams Calendar app embeds, with an authorized test invitation and attendee. Cancelling and editing events are not supported. |
 | Call history (`calls list`) | Stored by `sync`, readable offline. Validated live on 2026-11-25 (read-only) against the Teams Calls History list: times, direction, state and durations match. |
 | Media and presence | Not implemented or validated yet. |
 | CLI output contracts (`--json`, `--events`, `--read-only`) | Implemented and covered by local tests with synthetic data and fake dependencies; those tests do not validate future Teams service changes. |
@@ -78,7 +78,7 @@ This status describes tested behavior, not a promise of compatibility with every
 
 - This is an unofficial tool and is not affiliated with Microsoft.
 - It uses undocumented Teams web endpoints. Microsoft can change or remove them at any time.
-- The local SQLite database stores message content in plain text. Protect the account directory and its backups accordingly.
+- The local SQLite database stores message content, call history and calendar events in plain text. Protect the account directory and its backups accordingly.
 - Device-code sign-in with the Teams client may be blocked by Conditional Access or may raise a security alert in your tenant. MFA and other organization policies can also prevent sign-in.
 - Microsoft Teams personal accounts (`teams.live.com`) are outside the project scope.
 - You are responsible for deciding whether to use this tool and for protecting data it stores or displays. The project documents these risks but does not mitigate them.

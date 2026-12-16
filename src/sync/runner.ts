@@ -7,6 +7,7 @@ import { getMessage, oldestMessageAt, upsertMessagesInTransaction } from '../sto
 import { conversationLabel, listMembers, setMembers, upsertPeople, upsertPeopleInTransaction } from '../store/people.ts';
 import { upsertTeams } from '../store/teams.ts';
 import { transaction } from '../store/database.ts';
+import { syncCalendar } from './calendar.ts';
 import { CALLS_SCOPE, syncCalls } from './calls.ts';
 import { classifyMessageChange, type SyncEvent } from './events.ts';
 import { CALL_LOGS_ID } from '../teams/calls.ts';
@@ -18,6 +19,8 @@ import { listMessages } from '../teams/messages.ts';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CONVERSATION_SCOPE = 'conversations';
 const MAX_RATE_LIMIT_BACKOFF_MS = 5 * 60 * 1000;
+/** Outlook does not say when the calendar changed, so `--follow` reads it again this often instead of on every pass. */
+const CALENDAR_REFRESH_MS = 5 * 60 * 1000;
 
 export interface SyncWarning {
   conversationId: string;
@@ -62,7 +65,7 @@ interface SyncPassResult {
 /** Syncs changed conversations and resumes any interrupted history backfills. */
 export async function runSync(options: SyncOptions): Promise<SyncResult> {
   try {
-    return (await runSyncPass(options)).result;
+    return (await runSyncPass(options, true)).result;
   } catch (error) {
     emitSyncError(options.emit, error, null, true);
     throw error;
@@ -73,10 +76,15 @@ export async function runSync(options: SyncOptions): Promise<SyncResult> {
 export async function runSyncFollow({ intervalSeconds, signal, sleep, ...options }: SyncFollowOptions): Promise<SyncResult> {
   let result = emptyResult();
   let rateLimitBackoff = 1000;
+  let calendarDueAt = 0;
 
   while (!signal.aborted) {
     try {
-      const pass = await runSyncPass({ ...options, signal });
+      const startedAt = options.now().getTime();
+      const calendarDue = startedAt >= calendarDueAt;
+      // Counts failed reads too, so a tenant that blocks Outlook is not asked on every pass.
+      if (calendarDue) calendarDueAt = startedAt + CALENDAR_REFRESH_MS;
+      const pass = await runSyncPass({ ...options, signal }, calendarDue);
       result = pass.result;
       if (!pass.complete || signal.aborted) break;
       rateLimitBackoff = 1000;
@@ -104,7 +112,7 @@ export async function runSyncFollow({ intervalSeconds, signal, sleep, ...options
   return result;
 }
 
-async function runSyncPass({ db, client, endpoints, days, now, log, selfId = null, emit, signal }: SyncOptions): Promise<SyncPassResult> {
+async function runSyncPass({ db, client, endpoints, days, now, log, selfId = null, emit, signal }: SyncOptions, calendarDue: boolean): Promise<SyncPassResult> {
   if (signal?.aborted) return { result: emptyResult(), complete: false };
 
   const changedIds: string[] = [];
@@ -208,6 +216,17 @@ async function runSyncPass({ db, client, endpoints, days, now, log, selfId = nul
     historyComplete: false,
     updatedAt: now().toISOString(),
   });
+
+  if (calendarDue) {
+    try {
+      log(`Sync calendar: ${await syncCalendar({ db, client, now })} events.`);
+    } catch (error) {
+      // Outlook is a separate service with its own token: whatever it refuses, messages go on.
+      if (!(error instanceof CliError)) throw error;
+      log(`Sync warning for calendar: ${error.message}`);
+      emitSyncError(emit, error, null, false);
+    }
+  }
 
   const result = resultFor(conversations.length, syncedCandidates.length, messages, warnings);
   emitProgress(emit, {

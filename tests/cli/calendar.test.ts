@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runTestCli } from '../helpers/cli.ts';
 import { AAD_TOKEN_URL, fakeJwt, TEST_OID, TEST_TID, tokenResponse } from '../helpers/fake-auth.ts';
-import { fakeFetch, type FakeRoute, type RecordedRequest } from '../helpers/fake-fetch.ts';
+import { fakeFetch, fakeSession, type FakeRoute, type RecordedRequest } from '../helpers/fake-fetch.ts';
+import { databasePath } from '../../src/runtime/paths.ts';
+import { listCalendarEvents } from '../../src/store/calendar.ts';
+import { openDatabase } from '../../src/store/database.ts';
+import { syncCalendar } from '../../src/sync/calendar.ts';
+import { createTeamsClient } from '../../src/teams/client.ts';
 import { env, removeHome, signedInHome } from './message-mutation-setup.ts';
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../fixtures/teams/${name}.json`, import.meta.url), 'utf8'));
@@ -47,8 +52,8 @@ const owaRequest = (call: RecordedRequest | undefined): any => {
 /** Same local-midnight arithmetic as the command, so the test holds in any timezone. */
 const localMidnight = (year: number, month: number, day: number) => new Date(year, month - 1, day).toISOString().slice(0, 23);
 
-test('calendar list defaults to the local week of now and returns the events', async () => {
-  const { run, calls } = await calendar(['--json', 'calendar', 'list'], [viewRoute]);
+test('calendar list --live defaults to the local week of now and returns the events', async () => {
+  const { run, calls } = await calendar(['--json', 'calendar', 'list', '--live'], [viewRoute]);
 
   assert.equal(run.code, 0, run.stderr);
   const data = JSON.parse(run.stdout).data;
@@ -59,8 +64,8 @@ test('calendar list defaults to the local week of now and returns the events', a
   assert.equal(body.RangeEnd, localMidnight(2026, 1, 5));
 });
 
-test('calendar list --from/--to covers whole local days and renders a table', async () => {
-  const { run, calls } = await calendar(['calendar', 'list', '--from', '2026-11-25', '--to', '2026-11-26'], [viewRoute]);
+test('calendar list --live --from/--to covers whole local days and renders a table', async () => {
+  const { run, calls } = await calendar(['calendar', 'list', '--from', '2026-11-25', '--to', '2026-11-26', '--live'], [viewRoute]);
 
   assert.equal(run.code, 0, run.stderr);
   assert.match(run.stdout, /Planning\s+Bob Example\s+tentative\s+event-planning/);
@@ -161,5 +166,75 @@ test('calendar create validates its options before calling Outlook', async () =>
     const { run, calls } = await calendar(['calendar', 'create', ...args], []);
     assert.equal(run.code, 2, args.join(' '));
     assert.equal(calls.length, 0);
+  }
+});
+
+/** A home whose calendar was synced at `at`, for commands run signed out and with a `fetch` that fails. */
+async function syncedHome(at = new Date(2026, 10, 20, 12)) {
+  const home = signedInHome();
+  const db = openDatabase(databasePath(home, 'work'));
+  await syncCalendar({ db, client: createTeamsClient({ fetch: fakeFetch([viewRoute]).fetch, session: fakeSession() }), now: () => at });
+  db.close();
+  return home;
+}
+
+const offline = (home: string, ...args: string[]) => runTestCli(['--store', home, '--account', 'work', '--json', 'calendar', 'list', ...args], { fetch: fakeFetch([]).fetch });
+
+test('calendar list reads the synced calendar offline, by overlap with the local days', async () => {
+  const home = await syncedHome();
+  try {
+    const subjects = async (...args: string[]) => {
+      const run = await offline(home, ...args);
+      assert.equal(run.code, 0, run.stdout);
+      return JSON.parse(run.stdout).data.map((event: { subject: string }) => event.subject);
+    };
+    assert.deepEqual(await subjects('--from', '2026-11-23'), ['Daily standup', 'Planning', 'Holiday']);
+    assert.deepEqual(await subjects('--from', '2026-12-07'), []);
+
+    const db = openDatabase(databasePath(home, 'work'), { readOnly: true });
+    const between = (from: string, to: string) => listCalendarEvents(db, from, to).map(({ subject }) => subject);
+    assert.deepEqual(between('2026-11-25T16:30:00.000Z', '2026-11-25T16:45:00.000Z'), ['Planning']); // already started
+    assert.deepEqual(between('2026-11-25T17:00:00.000Z', '2026-11-27T00:00:00.000Z'), []); // touching is not overlapping
+    db.close();
+  } finally {
+    removeHome(home);
+  }
+});
+
+test('calendar list refuses days the sync did not read instead of showing them free', async () => {
+  const home = await syncedHome();
+  const unsynced = signedInHome();
+  try {
+    // The first and last whole local days of the window, then one more on each side.
+    for (const args of [['--from', '2026-10-21', '--to', '2026-10-21'], ['--from', '2027-02-18', '--to', '2027-02-18']]) assert.equal((await offline(home, ...args)).code, 0, args.join(' '));
+    for (const args of [['--from', '2026-10-19', '--to', '2026-10-19'], ['--from', '2027-02-20', '--to', '2027-02-20']]) {
+      const run = await offline(home, ...args);
+      assert.equal(run.code, 5, args.join(' '));
+      assert.match(JSON.parse(run.stdout).error.message, /--live/);
+    }
+    openDatabase(databasePath(unsynced, 'work')).close();
+    assert.match(JSON.parse((await offline(unsynced)).stdout).error.message, /not synced yet/);
+  } finally {
+    removeHome(home);
+    removeHome(unsynced);
+  }
+});
+
+test('calendar rsvp updates the stored event without storing attendees or description', async () => {
+  const home = await syncedHome();
+  try {
+    const declined = structuredClone(fixture('calendar-item')) as any;
+    declined.Body.ResponseMessages.Items[0].Items[0].ResponseType = 'Decline';
+    const fake = outlookFetch([{ method: 'POST', url: owaUrl('RespondToCalendarEvent'), json: { Body: { ResponseClass: 'Success' } } }, { ...itemRoute, json: declined }]);
+    const run = await runTestCli(['--store', home, '--account', 'work', 'calendar', 'rsvp', 'event-planning', 'decline'], { env, fetch: fake.fetch });
+    assert.equal(run.code, 0, run.stderr);
+
+    const events = JSON.parse((await offline(home, '--from', '2026-11-23')).stdout).data;
+    assert.equal(events.length, 3);
+    const planning = events.find((event: { id: string }) => event.id === 'event-planning');
+    assert.equal(planning.myResponse, 'declined');
+    assert.deepEqual(Object.keys(planning).sort(), Object.keys(events[0]).sort());
+  } finally {
+    removeHome(home);
   }
 });

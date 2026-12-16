@@ -1,5 +1,9 @@
+import { existsSync } from 'node:fs';
 import { CliError } from '../../errors.ts';
 import type { CalendarEventDetail } from '../../models.ts';
+import { databasePath } from '../../runtime/paths.ts';
+import { upsertCalendarEvent } from '../../store/calendar.ts';
+import { openDatabase } from '../../store/database.ts';
 import { getEvent, respondToEvent, type RsvpAnswer } from '../../teams/calendar.ts';
 import { createTeamsClient } from '../../teams/client.ts';
 import type { Command } from '../command.ts';
@@ -29,8 +33,17 @@ const command: Command<CalendarEventDetail> = {
     if (message !== null && !notify) throw new CliError('usage', '--message is sent to the organizer; it cannot be combined with --no-notify.');
 
     const client = createTeamsClient({ fetch: ctx.fetch, session: teamsSession(ctx) });
-    await respondToEvent(client, id, answer as RsvpAnswer, { notify, message });
-    return getEvent(client, id);
+    const path = databasePath(ctx.home, ctx.account);
+    // Opened before answering: a store problem must not look like a failed answer.
+    const db = existsSync(path) ? openDatabase(path) : null;
+    try {
+      await respondToEvent(client, id, answer as RsvpAnswer, { notify, message });
+      const event = await getEvent(client, id);
+      if (db) upsertCalendarEvent(db, event);
+      return event;
+    } finally {
+      db?.close();
+    }
   },
   render: renderCalendarEventDetail,
 };

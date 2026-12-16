@@ -169,7 +169,7 @@ Teams reports, per conversation, the arrival time of the last message the user r
 - **Usage:** `teamscli sync [--days N] [--follow] [--interval S]`
 - **Options:** `--days` sets the initial recent-history window (default `90`); `--follow` polls continuously; `--interval` sets the poll interval in seconds (default `30`) and requires `--follow`.
 - **Example:** `teamscli --account assistant --events sync --follow --interval 30`
-- **Changes:** Yes. Reads Teams and writes conversations, messages, the call history and sync checkpoints locally; blocked by `--read-only`. `--events` streams NDJSON; it cannot be combined with `--json`.
+- **Changes:** Yes. Reads Teams and writes conversations, messages, the call history, the calendar and sync checkpoints locally; blocked by `--read-only`. If Outlook refuses the calendar, sync warns on stderr (and as a non-fatal `sync.error`) and goes on. `--events` streams NDJSON; it cannot be combined with `--json`.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `7`, `8`.
 
 ### `history fetch`
@@ -235,16 +235,16 @@ Teams reports, per conversation, the arrival time of the last message the user r
 
 ## Calendar
 
-The Outlook calendar the Teams Calendar app shows, read and changed online (nothing is stored locally). Times in `--json` are UTC; human output uses the local timezone.
+The Outlook calendar the Teams Calendar app shows. `sync` stores the events from 30 days before to 90 days after it runs (`sync --follow` reads them again every five minutes); attendees, description and join link are not stored, so `calendar show` is always online. Times in `--json` are UTC; human output uses the local timezone.
 
 ### `calendar list`
 
-- **Usage:** `teamscli calendar list [--from YYYY-MM-DD] [--to YYYY-MM-DD]`
-- **Options:** Local days, `--to` inclusive. Default: Monday to Sunday of the current week; `--from` alone covers seven days.
+- **Usage:** `teamscli calendar list [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--live]`
+- **Options:** Local days, `--to` inclusive. Default: Monday to Sunday of the current week; `--from` alone covers seven days. `--live` reads from Outlook now instead of the local store, for any date.
 - **Example:** `teamscli --json calendar list --from 2026-11-23 --to 2026-11-27`
 - **Output:** `{ id, subject, startAt, endAt, isAllDay, organizer: { name, email }, myResponse, isOrganizer, isOnlineMeeting, isRecurring, isCancelled, location, chatId }`. `myResponse` is `accepted`, `tentative`, `declined`, `none` or `organizer`. `chatId` is the meeting chat, usable with `messages list` and `send text` once synced.
-- **Changes:** No.
-- **Exit codes:** `0`, `1`, `2`, `3`, `7`, `8`.
+- **Changes:** No. Without `--live` it works offline and signed out, with the state of the last `sync`.
+- **Exit codes:** `0`, `1`, `2`, `5` if the calendar is not synced yet or the days are outside the stored window; with `--live`, `0`, `1`, `2`, `3`, `7`, `8`.
 
 ### `calendar show`
 
@@ -260,7 +260,7 @@ The Outlook calendar the Teams Calendar app shows, read and changed online (noth
 - **Options:** `--message` goes to the organizer with the answer. `--no-notify` changes your answer without emailing the organizer.
 - **Example:** `teamscli calendar rsvp "$ID" tentative --message 'Joining late'`
 - **Output:** the event as in `calendar show`.
-- **Changes:** Yes, remote; blocked by `--read-only`.
+- **Changes:** Yes, remote, and the stored event if there is a local store; blocked by `--read-only`.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `7`, `8`.
 
 ### `calendar meet-now`
@@ -276,7 +276,7 @@ The Outlook calendar the Teams Calendar app shows, read and changed online (noth
 - **Options:** `TIME` is local (`2026-11-26T10:00`) or ISO 8601 with an offset; a bare date is refused. `--duration` defaults to 30 minutes. Repeat `--attendee` and `--optional` for more people. `--no-teams` creates the event without a Teams meeting.
 - **Example:** `teamscli calendar create --subject 'Planning' --start 2026-11-26T10:00 --duration 45 --attendee bob@example.com`
 - **Output:** the new event as in `calendar show`.
-- **Changes:** Yes, remote: **invitations are emailed to every attendee**; blocked by `--read-only`.
+- **Changes:** Yes, remote: **invitations are emailed to every attendee**. Also adds the event to the local store if there is one; blocked by `--read-only`.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `7`, `8`.
 
 ## Calls

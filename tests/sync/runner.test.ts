@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Checkpoint } from '../../src/models.ts';
 import { getCheckpoint } from '../../src/store/checkpoints.ts';
+import { listCalendarEvents } from '../../src/store/calendar.ts';
 import { listCalls } from '../../src/store/calls.ts';
 import { openDatabase } from '../../src/store/database.ts';
 import { getConversation, listConversations } from '../../src/store/conversations.ts';
@@ -452,4 +453,38 @@ test('call history syncs on first sight, then only when Teams lists it as change
   await run(); // listed again
   assert.equal(fetches(), 4);
   assert.equal(listCalls(db, { limit: 10 }).length, 4);
+});
+
+test('follow reads the calendar every five minutes, replaces the snapshot and survives Outlook refusing', async () => {
+  const view = (...ids: string[]) => ({ Body: { ResponseClass: 'Success', Items: ids.map((id) => ({ ItemId: { Id: id }, Start: '2026-01-20T10:00:00Z', End: '2026-01-20T11:00:00Z' })) } });
+  const calendarUrl = /service\.svc\?action=GetCalendarView/;
+  const next = 'https://chat.example.test/conversations/calendar';
+  const fake = fakeFetch([
+    { url: LIST_URL, json: listResponse([], next) },
+    { url: next, json: listResponse([], next) },
+    { url: CSA_URL, json: { teams: [], chats: [], metadata: {} } },
+    { method: 'POST', url: calendarUrl, json: view('a', 'b'), times: 1 },
+    { method: 'POST', url: calendarUrl, json: view('b', 'c'), times: 1 },
+    { method: 'POST', url: calendarUrl, status: 401 },
+  ]);
+  const db = openDatabase(':memory:');
+  const controller = new AbortController();
+  const errors: Json[] = [];
+  const seen: string[] = [];
+  let minute = 0;
+  await runSyncFollow({
+    db, client: createTeamsClient({ fetch: fake.fetch, session: fakeSession() }), endpoints: TEST_ENDPOINTS, days: 90,
+    now: () => new Date(FIXED_NOW.getTime() + minute * 60_000), log: () => {}, intervalSeconds: 60, signal: controller.signal,
+    emit: (event) => { if (event.type === 'sync.error') errors.push(event.data); },
+    sleep: async () => {
+      seen.push(listCalendarEvents(db, '2026-01-20T00:00:00.000Z', '2026-01-21T00:00:00.000Z').map(({ id }) => id).join(''));
+      if (++minute === 12) controller.abort();
+    },
+  });
+
+  assert.equal(fake.calls.filter(({ url }) => calendarUrl.test(url)).length, 3);
+  assert.deepEqual(seen, [...Array(5).fill('ab'), ...Array(7).fill('bc')]); // a refused read keeps the last snapshot
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].fatal, false);
+  db.close();
 });
