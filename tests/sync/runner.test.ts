@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Checkpoint } from '../../src/models.ts';
 import { getCheckpoint } from '../../src/store/checkpoints.ts';
+import { listCalls } from '../../src/store/calls.ts';
 import { openDatabase } from '../../src/store/database.ts';
 import { getConversation, listConversations } from '../../src/store/conversations.ts';
 import { getMessage, listMessages } from '../../src/store/messages.ts';
@@ -17,6 +18,8 @@ const conversationFixture = JSON.parse(readFileSync(new URL('../fixtures/teams/c
 const lastConversationPage = JSON.parse(readFileSync(new URL('../fixtures/teams/conversations-last-page.json', import.meta.url), 'utf8')) as Json;
 const messageFixture = JSON.parse(readFileSync(new URL('../fixtures/teams/messages-page.json', import.meta.url), 'utf8')) as Json;
 const csaFixture = JSON.parse(readFileSync(new URL('../fixtures/teams/csa-teams.json', import.meta.url), 'utf8')) as Json;
+const callsFixture = JSON.parse(readFileSync(new URL('../fixtures/teams/calllogs-page.json', import.meta.url), 'utf8')) as Json;
+const CALLS_URL = `${TEST_ENDPOINTS.chatService}/v1/users/ME/conversations/48%3Acalllogs/messages?view=msnp24Equivalent&pageSize=200`;
 const LIST_URL = `${TEST_ENDPOINTS.chatService}/v1/users/ME/conversations?view=msnp24Equivalent&pageSize=100`;
 const CSA_URL = `${TEST_ENDPOINTS.csa}/api/v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true`;
 const FIXED_NOW = new Date('2026-01-20T00:00:00.000Z');
@@ -91,6 +94,7 @@ test('initial sync pages conversations and backfills messages, then a delta upda
   deleted.properties.deletetime = 1768480300000;
   const { fetch, calls } = fakeFetch([
     { url: LIST_URL, json: conversationPage },
+    { url: CALLS_URL, json: callsFixture },
     { url: conversationFixture._metadata.backwardLink, json: lastConversationPage },
     { url: CSA_URL, json: csaFixture },
     { url: messageStartUrl(channelId), json: { ...messageFixture, _metadata: { ...messageFixture._metadata, syncState: backfillSyncState } } },
@@ -418,4 +422,34 @@ test('a signal during a message page preserves that page and its resume checkpoi
   assert.equal(fake.calls.some(({ url }) => url === nextPage), false);
   assert.equal(events.some(({ type, data }) => type === 'sync.progress' && (data as Json).phase === 'done'), false);
   db.close();
+});
+
+test('call history syncs on first sight, then only when Teams lists it as changed; failures warn and retry', async () => {
+  const state = (n: number) => `https://chat.example.test/conversations/calls-${n}`;
+  const stream = rawConversation('48:calllogs', 'StreamOfCallLogs');
+  const brokenPage = { messages: [{ id: '1', properties: { 'call-log': '{"callId":"x"}' } }], _metadata: {} };
+  const { db, calls, run } = setup([
+    { url: LIST_URL, json: listResponse([stream], state(1)) },
+    { url: CSA_URL, json: csaFixture },
+    { url: CALLS_URL, status: 404, times: 1 },
+    { url: state(1), json: listResponse([], state(2)) },
+    { url: CALLS_URL, json: brokenPage, times: 1 },
+    { url: state(2), json: listResponse([], state(3)) },
+    { url: CALLS_URL, json: callsFixture },
+    { url: state(3), json: listResponse([], state(4)) },
+    { url: state(4), json: listResponse([stream], state(5)) },
+  ]);
+  const fetches = () => calls.filter(({ url }) => url === CALLS_URL).length;
+
+  assert.deepEqual((await run()).warnings, [{ conversationId: '48:calllogs', code: 'remote', status: 404 }]);
+  assert.deepEqual((await run()).warnings, [{ conversationId: '48:calllogs', code: 'remote', status: null }]);
+  assert.deepEqual((await run()).warnings, []);
+  assert.equal(listCalls(db, { limit: 10 }).length, 4);
+  assert.equal(fetches(), 3);
+
+  await run(); // not listed as changed
+  assert.equal(fetches(), 3);
+  await run(); // listed again
+  assert.equal(fetches(), 4);
+  assert.equal(listCalls(db, { limit: 10 }).length, 4);
 });

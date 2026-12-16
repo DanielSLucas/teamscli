@@ -1,15 +1,15 @@
-import { existsSync } from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
 import { CliError } from '../../errors.ts';
 import type { CallLog, CallParty } from '../../models.ts';
 import { databasePath } from '../../runtime/paths.ts';
+import { listCalls } from '../../store/calls.ts';
+import { getCheckpoint } from '../../store/checkpoints.ts';
 import { getConversation } from '../../store/conversations.ts';
 import { openDatabase } from '../../store/database.ts';
 import { getPersonName } from '../../store/people.ts';
-import { listCallLogs } from '../../teams/calls.ts';
-import { createTeamsClient } from '../../teams/client.ts';
+import { CALLS_SCOPE } from '../../sync/calls.ts';
 import type { Command } from '../command.ts';
 import { formatTime, table } from '../output.ts';
-import { teamsSession } from '../session.ts';
 
 const withLabel = Symbol('withLabel'); // Keep the display-only label out of --json.
 type CallListItem = CallLog & { [withLabel]?: string };
@@ -18,7 +18,7 @@ const DIRECTIONS = ['incoming', 'outgoing'];
 
 const command: Command<CallListItem[]> = {
   name: 'calls list',
-  summary: 'List your Teams call history, newest first',
+  summary: 'List your locally stored call history, newest first',
   usage: '[--limit 50] [--direction incoming|outgoing] [--state accepted|missed|declined] [--voicemail]',
   options: { limit: { type: 'string' }, direction: { type: 'string' }, state: { type: 'string' }, voicemail: { type: 'boolean' } },
   optionHelp: {
@@ -34,16 +34,15 @@ const command: Command<CallListItem[]> = {
     const { direction, state } = values;
     if (direction !== undefined && !DIRECTIONS.includes(direction as string)) throw new CliError('usage', '--direction must be incoming or outgoing.');
 
-    const session = teamsSession(ctx);
-    const client = createTeamsClient({ fetch: ctx.fetch, session });
-    // shortcut: fetches the whole history (one page of 200 held about six months); add paging with --limit if it grows slow.
-    const calls = (await listCallLogs(client, await session.endpoints()))
-      .filter((call) => (direction === undefined || call.direction === direction)
-        && (state === undefined || call.state === state)
-        && (values.voicemail !== true || call.isVoicemail))
-      .sort((a, b) => b.startAt.localeCompare(a.startAt))
-      .slice(0, limit);
-    return withLocalNames(ctx.home, ctx.account, calls);
+    const db = openDatabase(databasePath(ctx.home, ctx.account), { readOnly: true });
+    try {
+      if (getCheckpoint(db, CALLS_SCOPE) === null) throw new CliError('not_found', 'The call history is not synced yet. Run "teamscli sync" first.');
+      return withLocalNames(db, listCalls(db, {
+        direction: direction as string | undefined, state: state as string | undefined, voicemail: values.voicemail === true, limit,
+      }));
+    } finally {
+      db.close();
+    }
   },
   render: (calls) => calls.length === 0 ? 'No calls.' : table(calls.map((call) => ({
     date: formatTime(call.startAt).slice(0, 10),
@@ -56,25 +55,19 @@ const command: Command<CallListItem[]> = {
   }))),
 };
 
-/** Teams names the caller only; fill other names and group chat titles from the synced store when there is one. */
-function withLocalNames(home: string, account: string, calls: CallLog[]): CallListItem[] {
-  const path = databasePath(home, account);
-  const db = existsSync(path) ? openDatabase(path, { readOnly: true }) : null;
-  try {
-    const named = (party: CallParty): CallParty => ({ id: party.id, name: party.name ?? (db ? getPersonName(db, party.id) : null) });
-    const chatTitle = (id: string) => (db ? getConversation(db, id)?.title : null) ?? null;
-    return calls
-      .map((call) => ({ ...call, originator: named(call.originator), target: named(call.target), participants: call.participants.map(named) }))
-      .map((call) => ({ ...call, [withLabel]: label(call, chatTitle) }));
-  } finally {
-    db?.close();
-  }
+/** Teams names the caller only; fill other names and group chat titles from the rest of the store. */
+function withLocalNames(db: DatabaseSync, calls: CallLog[]): CallListItem[] {
+  const named = (party: CallParty): CallParty => ({ id: party.id, name: party.name ?? getPersonName(db, party.id) });
+  const chatTitle = (id: string) => getConversation(db, id)?.title ?? null;
+  return calls
+    .map((call) => ({ ...call, originator: named(call.originator), target: named(call.target), participants: call.participants.map(named) }))
+    .map((call) => ({ ...call, [withLabel]: label(call, chatTitle) }));
 }
 
 /** Who the call was with: the other person, or the group chat (and who called, when it was not you). */
 function label(call: CallLog, chatTitle: (id: string) => string | null): string {
   const self = call.direction === 'incoming' ? call.target.id : call.originator.id;
-  const display = (party: CallParty) => party.name ?? party.id;
+  const display = (party: CallParty) => party.name ?? party.id ?? '-';
   if (!call.isGroup) return display(call.direction === 'incoming' ? call.originator : call.target);
   const others = call.participants.filter((party) => party.id !== self).map(display);
   const group = (call.chatId ? chatTitle(call.chatId) : null) ?? (others.slice(0, 3).join(', ') + (others.length > 3 ? ` +${others.length - 3}` : '') || 'group call');

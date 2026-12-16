@@ -1,5 +1,9 @@
+import { CliError } from '../errors.ts';
 import type { CallLog, CallParty } from '../models.ts';
 import type { Endpoints, TeamsClient } from './client.ts';
+
+/** Conversation id of the call history stream. */
+export const CALL_LOGS_ID = '48:calllogs';
 
 /** The `call-log` property each `48:calllogs` message carries, as a JSON string. */
 interface RawCallLog {
@@ -11,7 +15,7 @@ interface RawCallLog {
   callType: string;
   callState: string;
   originator: string;
-  target: string;
+  target: string | null;
   originatorParticipant: RawParticipant | null;
   targetParticipant: RawParticipant | null;
   participantList: RawParticipant[] | null;
@@ -31,15 +35,24 @@ interface RawMessage {
 
 /** The whole call history, in Teams' page order. Entries without a `call-log` (call recordings) are skipped. */
 export async function listCallLogs(client: TeamsClient, endpoints: Endpoints): Promise<CallLog[]> {
-  const url = `${endpoints.chatService}/v1/users/ME/conversations/${encodeURIComponent('48:calllogs')}/messages?view=msnp24Equivalent&pageSize=200`;
+  const url = `${endpoints.chatService}/v1/users/ME/conversations/${encodeURIComponent(CALL_LOGS_ID)}/messages?view=msnp24Equivalent&pageSize=200`;
   const calls: CallLog[] = [];
   for await (const page of client.pages<RawMessage>('chatService', url, 'messages')) {
     for (const message of page.items) {
       const log = message.properties?.['call-log'];
-      if (typeof log === 'string') calls.push(mapCallLog(message.id, JSON.parse(log) as RawCallLog));
+      if (typeof log === 'string') calls.push(parseCallLog(message.id, log));
     }
   }
   return calls;
+}
+
+/** A format change must fail as `remote`: sync warns about it and goes on with messages. */
+function parseCallLog(id: string, log: string): CallLog {
+  try {
+    return mapCallLog(id, JSON.parse(log) as RawCallLog);
+  } catch {
+    throw new CliError('remote', 'Teams returned a call history entry in an unexpected format.');
+  }
 }
 
 export function mapCallLog(id: string, raw: RawCallLog): CallLog {
@@ -63,7 +76,7 @@ export function mapCallLog(id: string, raw: RawCallLog): CallLog {
   };
 }
 
-function party(id: string, participant: RawParticipant | null): CallParty {
+function party(id: string | null, participant: RawParticipant | null): CallParty {
   return { id, name: participant?.displayName || null };
 }
 

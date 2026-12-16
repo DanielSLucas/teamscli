@@ -193,8 +193,8 @@ export interface OnlineMeeting {
 }
 
 export interface CallParty {
-  /** MRI, e.g. `8:orgid:…`. */
-  id: string;
+  /** MRI, e.g. `8:orgid:…`; null for the target of a group call you started. */
+  id: string | null;
   /** Teams sends names for the caller and group participants only; null otherwise. */
   name: string | null;
 }

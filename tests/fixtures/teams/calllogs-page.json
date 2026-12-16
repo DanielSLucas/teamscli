@@ -19,6 +19,11 @@
       "id": "1700000000004",
       "messagetype": "Text",
       "properties": { "call-log": "{\"callId\":\"call-c\",\"startTime\":\"2026-01-01T15:00:00Z\",\"connectTime\":null,\"endTime\":\"2026-01-01T15:00:30Z\",\"callDirection\":\"incoming\",\"callType\":\"multiParty\",\"callState\":\"missed\",\"originator\":\"8:orgid:bob\",\"target\":\"8:orgid:self\",\"originatorParticipant\":{\"id\":\"8:orgid:bob\",\"displayName\":\"Bob Example\"},\"targetParticipant\":{\"id\":\"8:orgid:self\",\"displayName\":null},\"participantList\":[{\"id\":\"8:orgid:bob\",\"displayName\":null},{\"id\":\"8:orgid:self\",\"displayName\":null},{\"id\":\"8:orgid:carol\",\"displayName\":null}],\"forwardingInfo\":null,\"threadId\":\"19:group@thread.v2\"}" }
+    },
+    {
+      "id": "1700000000005",
+      "messagetype": "Text",
+      "properties": { "call-log": "{\"callId\":\"call-d\",\"startTime\":\"2025-12-31T09:00:00Z\",\"connectTime\":\"2025-12-31T09:00:01Z\",\"endTime\":\"2025-12-31T09:05:01Z\",\"callDirection\":\"outgoing\",\"callType\":\"multiParty\",\"callState\":\"accepted\",\"originator\":\"8:orgid:self\",\"target\":null,\"originatorParticipant\":{\"id\":\"8:orgid:self\",\"displayName\":\"Alex Example\"},\"targetParticipant\":null,\"participantList\":[{\"id\":\"8:orgid:self\",\"displayName\":null},{\"id\":\"8:orgid:carol\",\"displayName\":null}],\"forwardingInfo\":null,\"threadId\":\"19:group@thread.v2\"}" }
     }
   ],
   "_metadata": {}

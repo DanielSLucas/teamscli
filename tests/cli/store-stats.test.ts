@@ -23,6 +23,7 @@ test('store stats reports counts for the selected account', async () => {
     conversations: 2,
     messages: 0,
     people: 0,
+    calls: 0,
     oldestMessageAt: null,
     newestMessageAt: null,
   });

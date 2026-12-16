@@ -187,6 +187,7 @@ Mapping: `Team` = `{ id, name: displayName, description }` (`""` → `null`); ch
 | `originatorParticipant`, `targetParticipant` | `{ id, tenantId, type, displayName, … }`. Only the originator's `displayName` was ever set; `type` `voicemail` on the target when it was voicemail. |
 | `participants`, `participantList` | Group calls only (null for `twoParty`); `participantList[].displayName` often null. |
 | `forwardingInfo` | `{ forwardingType: "unanswered", forwardingDestinationType: "voicemail", acceptedBy }` when the call went to voicemail. |
+| `target`, `targetParticipant` | Null for group calls the signed-in user started. |
 | `threadId` | Group chat or meeting of the call; null for `twoParty` and for some group calls. |
 | `callId` | Not unique per entry: one call logged twice (e.g. missed, then joined). The message `id` is. |
 

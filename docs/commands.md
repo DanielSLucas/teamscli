@@ -169,7 +169,7 @@ Teams reports, per conversation, the arrival time of the last message the user r
 - **Usage:** `teamscli sync [--days N] [--follow] [--interval S]`
 - **Options:** `--days` sets the initial recent-history window (default `90`); `--follow` polls continuously; `--interval` sets the poll interval in seconds (default `30`) and requires `--follow`.
 - **Example:** `teamscli --account assistant --events sync --follow --interval 30`
-- **Changes:** Yes. Reads Teams and writes conversations, messages and sync checkpoints locally; blocked by `--read-only`. `--events` streams NDJSON; it cannot be combined with `--json`.
+- **Changes:** Yes. Reads Teams and writes conversations, messages, the call history and sync checkpoints locally; blocked by `--read-only`. `--events` streams NDJSON; it cannot be combined with `--json`.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `7`, `8`.
 
 ### `history fetch`
@@ -286,9 +286,9 @@ The Outlook calendar the Teams Calendar app shows, read and changed online (noth
 - **Usage:** `teamscli calls list [--limit 50] [--direction incoming|outgoing] [--state STATE] [--voicemail]`
 - **Options:** `--state` matches Teams' `callState` verbatim (seen: `accepted`, `missed`, `declined`). `--voicemail` keeps calls that went to the callee's voicemail.
 - **Example:** `teamscli --json calls list --state missed`
-- **Output:** newest first, `{ id, callId, startAt, connectAt, endAt, durationSeconds, direction, state, isGroup, isVoicemail, originator: { id, name }, target: { id, name }, participants: [{ id, name }], chatId }`. `durationSeconds` is connected time, truncated like the Teams History list; null when the call never connected. Teams names only the caller; other names come from the synced store when there is one. Read online from the call history (`48:calllogs`); nothing is stored.
-- **Changes:** No.
-- **Exit codes:** `0`, `1`, `2`, `3`, `7`, `8`.
+- **Output:** newest first, `{ id, callId, startAt, connectAt, endAt, durationSeconds, direction, state, isGroup, isVoicemail, originator: { id, name }, target: { id, name }, participants: [{ id, name }], chatId }`. `durationSeconds` is connected time, truncated like the Teams History list; null when the call never connected. Teams names only the caller; other names come from the rest of the store. `target.id` is null for group calls you started.
+- **Changes:** No. Reads the call history stored by the last `sync`; works offline and signed out.
+- **Exit codes:** `0`, `1`, `2`, `5` if the call history is not synced yet.
 
 ## Exit codes
 

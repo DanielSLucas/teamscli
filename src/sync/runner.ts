@@ -7,7 +7,9 @@ import { getMessage, oldestMessageAt, upsertMessagesInTransaction } from '../sto
 import { conversationLabel, listMembers, setMembers, upsertPeople, upsertPeopleInTransaction } from '../store/people.ts';
 import { upsertTeams } from '../store/teams.ts';
 import { transaction } from '../store/database.ts';
+import { CALLS_SCOPE, syncCalls } from './calls.ts';
 import { classifyMessageChange, type SyncEvent } from './events.ts';
+import { CALL_LOGS_ID } from '../teams/calls.ts';
 import { fetchTeamsAndChats } from '../teams/csa.ts';
 import { listConversations as listRemoteConversations } from '../teams/conversations.ts';
 import type { Endpoints, TeamsClient } from '../teams/client.ts';
@@ -139,6 +141,25 @@ async function runSyncPass({ db, client, endpoints, days, now, log, selfId = nul
   const warnings: SyncWarning[] = [];
   let messages = 0;
 
+  /** Records a remote failure and lets the sync go on; anything else stops it. */
+  const warn = (error: unknown, conversationId: string, label: string) => {
+    if (!(error instanceof CliError) || error.code !== 'remote') throw error;
+    const status = typeof (error.details as { status?: unknown } | null)?.status === 'number'
+      ? (error.details as { status: number }).status
+      : null;
+    warnings.push({ conversationId, code: 'remote', status });
+    log(`Sync warning for ${label}: remote${status === null ? '' : ` ${status}`}.`);
+    emitSyncError(emit, error, conversationId, false);
+  };
+
+  if (conversationsById.has(CALL_LOGS_ID) && (changedIds.includes(CALL_LOGS_ID) || getCheckpoint(db, CALLS_SCOPE) === null)) {
+    try {
+      log(`Sync call history: ${await syncCalls({ db, client, endpoints, now })} calls.`);
+    } catch (error) {
+      warn(error, CALL_LOGS_ID, 'call history');
+    }
+  }
+
   emitProgress(emit, {
     phase: 'conversations', conversationId: null, conversationsDone: 0,
     conversationsTotal: syncedCandidates.length, messages,
@@ -167,13 +188,7 @@ async function runSyncPass({ db, client, endpoints, days, now, log, selfId = nul
         return { result: resultFor(conversations.length, index, messages, warnings), complete: false };
       }
     } catch (error) {
-      if (!(error instanceof CliError) || error.code !== 'remote') throw error;
-      const status = typeof (error.details as { status?: unknown } | null)?.status === 'number'
-        ? (error.details as { status: number }).status
-        : null;
-      warnings.push({ conversationId: conversation.id, code: 'remote', status });
-      log(`Sync warning for ${label}: remote${status === null ? '' : ` ${status}`}.`);
-      emitSyncError(emit, error, conversation.id, false);
+      warn(error, conversation.id, label);
     }
     log(`Sync ${index + 1}/${syncedCandidates.length}: ${label}; ${saved} ${saved === 1 ? 'message' : 'messages'} saved.`);
     emitProgress(emit, {
@@ -296,6 +311,6 @@ function emptyResult(conversations = 0): SyncResult {
 }
 
 function shouldSync(conversation: Conversation): boolean {
-  // Other system streams (notifications, mentions, call logs and threads) are intentionally excluded; 48:notes is included.
+  // Other system streams (notifications, mentions and threads) are intentionally excluded; 48:notes is included. Call logs go to `calls`.
   return conversation.kind !== 'system' || conversation.id === '48:notes';
 }
