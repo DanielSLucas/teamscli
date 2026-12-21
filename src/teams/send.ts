@@ -63,9 +63,10 @@ export async function sendAttachment(client: TeamsClient, endpoints: Endpoints, 
 
 export interface ForwardOptions {
   sourceConversationId: string;
-  messageId: string;
+  /** Teams sends them as one message that holds every forwarded message, in this order. */
+  messageIds: string[];
   conversationId: string;
-  /** Optional markdown comment shown above the forwarded message. */
+  /** Optional markdown comment shown above the forwarded messages. */
   text?: string;
 }
 
@@ -73,13 +74,13 @@ export interface ForwardOptions {
  * Forwards a message with the endpoint Teams web uses (docs/authentication.md, "Forward"): Teams copies
  * the content, files and inline images into a Forward blockquote and records the origin itself.
  */
-export async function forwardMessage(client: TeamsClient, endpoints: Endpoints, { sourceConversationId, messageId, conversationId, text }: ForwardOptions): Promise<{ clientMessageId: string; message: Message | null }> {
+export async function forwardMessage(client: TeamsClient, endpoints: Endpoints, { sourceConversationId, messageIds, conversationId, text }: ForwardOptions): Promise<{ clientMessageId: string; message: Message | null }> {
   const clientMessageId = newClientMessageId();
   await client.json('chatService', `${conversationUrl(endpoints, sourceConversationId)}/messages/forward`, {
     method: 'POST',
     body: {
       targetThreadIds: [conversationId],
-      messageIds: [messageId],
+      messageIds,
       templateId: 'basic_forward_message_template',
       additionalMessage: { content: text ? toTeamsHtml(text) : '', messagetype: 'RichText/Html', contenttype: 'Text', clientmessageid: clientMessageId },
     },

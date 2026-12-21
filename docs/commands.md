@@ -202,9 +202,9 @@ Teams reports, per conversation, the arrival time of the last message the user r
 
 ### `send forward`
 
-- **Usage:** `teamscli send forward <message-id> --from-chat ID (--to TARGET | --chat ID) [--message TEXT]`
-- **Options:** `--from-chat` names the chat or channel that holds the message; the message itself need not be synced. Choose exactly one destination chat. `--message` adds a markdown comment above the forwarded message.
-- **Example:** `teamscli send forward 1767261600000 --from-chat 'Example group' --to 'Alice Example' --message 'FYI'`
+- **Usage:** `teamscli send forward <message-id>... --from-chat ID (--to TARGET | --chat ID) [--message TEXT]`
+- **Options:** `--from-chat` names the chat or channel that holds the message; the messages need not be synced. Several ids are forwarded together as one message, in the given order, as when selecting several messages in Teams. Choose exactly one destination chat. `--message` adds a markdown comment above the forwarded message.
+- **Example:** `teamscli send forward 1767261600000 1767261600050 --from-chat 'Example group' --to 'Alice Example' --message 'FYI'`
 - **Changes:** Yes. Uses Teams' own forward: the message arrives as "Forwarded" with its original sender, time, content, files and inline images, exactly as when forwarded in Teams. Updates the local store when the message is found in the first page; blocked by `--read-only`. Destinations are chats, group chats and meetings; channels are not supported yet. An unknown message id fails with `remote` (Teams answers 403).
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`.
 

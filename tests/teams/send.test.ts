@@ -94,11 +94,11 @@ test('forwards with the Teams forward endpoint and finds the result by clientmes
   ]);
   const client = createTeamsClient({ fetch: fake.fetch, session: fakeSession() });
 
-  const result = await forwardMessage(client, TEST_ENDPOINTS, { sourceConversationId: sourceId, messageId: '1767261600000', conversationId: chatId, text: 'FYI <b>' });
+  const result = await forwardMessage(client, TEST_ENDPOINTS, { sourceConversationId: sourceId, messageIds: ['1767261600000', '1767261600001'], conversationId: chatId, text: 'FYI <b>' });
 
   assert.deepEqual(fake.calls[0]?.body, {
     targetThreadIds: [chatId],
-    messageIds: ['1767261600000'],
+    messageIds: ['1767261600000', '1767261600001'],
     templateId: 'basic_forward_message_template',
     additionalMessage: { content: '<p>FYI &lt;b&gt;</p>', messagetype: 'RichText/Html', contenttype: 'Text', clientmessageid: result.clientMessageId },
   });

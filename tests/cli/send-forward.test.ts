@@ -22,7 +22,7 @@ test('send forward posts the original as a forward and stores the result', async
     return new Response(JSON.stringify({ messages: [rawMessage(targetId, '1767261700000', { content: '<p>See this</p><blockquote itemtype="http://schema.skype.com/Forward"><p>Original</p></blockquote>', clientmessageid })], _metadata: {} }));
   };
 
-  const run = await runTestCli(['--store', home, '--account', 'work', '--json', 'send', 'forward', '1767261600000', '--from-chat', sourceId, '--chat', targetId, '--message', 'See this'], { env, fetch });
+  const run = await runTestCli(['--store', home, '--account', 'work', '--json', 'send', 'forward', '1767261600000', '1767261600001', '--from-chat', sourceId, '--chat', targetId, '--message', 'See this'], { env, fetch });
 
   assert.equal(run.code, 0, run.stderr);
   const sent = JSON.parse(run.stdout).data;
@@ -30,7 +30,7 @@ test('send forward posts the original as a forward and stores the result', async
   assert.equal(sent.conversationId, targetId);
   const body = chatCalls(fake.calls).find((call) => call.method === 'POST')?.body as Record<string, any>;
   assert.deepEqual(body.targetThreadIds, [targetId]);
-  assert.deepEqual(body.messageIds, ['1767261600000']);
+  assert.deepEqual(body.messageIds, ['1767261600000', '1767261600001']);
   assert.equal(body.additionalMessage.content, '<p>See this</p>');
 });
 

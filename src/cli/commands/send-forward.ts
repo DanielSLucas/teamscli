@@ -15,9 +15,9 @@ type SendResult = Message | { sent: true; clientMessageId: string };
 
 const command: Command<SendResult> = {
   name: 'send forward',
-  summary: 'Forward a message to another chat, as Teams does',
-  usage: '<message-id> --from-chat ID (--to TARGET | --chat ID) [--message TEXT]',
-  arguments: '<message-id>  Id of the message to forward',
+  summary: 'Forward one or more messages to another chat, as Teams does',
+  usage: '<message-id>... --from-chat ID (--to TARGET | --chat ID) [--message TEXT]',
+  arguments: '<message-id>...  Ids of the messages to forward, sent together as one message',
   options: {
     'from-chat': { type: 'string' },
     to: { type: 'string' },
@@ -25,21 +25,21 @@ const command: Command<SendResult> = {
     message: { type: 'string' },
   },
   optionHelp: {
-    'from-chat': { valueName: 'ID', description: 'Chat or channel that holds the message (id, short id or name).' },
+    'from-chat': { valueName: 'ID', description: 'Chat or channel that holds the messages (id, short id or name).' },
     to: { valueName: 'TARGET', description: 'Chat or person to forward to by id or name.' },
     chat: { valueName: 'ID', description: 'Chat to forward to (id, short id or name).' },
-    message: { valueName: 'TEXT', description: 'Optional markdown comment shown above the forwarded message.' },
+    message: { valueName: 'TEXT', description: 'Optional markdown comment shown above the forwarded messages.' },
   },
-  maxPositionals: 1,
+  maxPositionals: Infinity,
   mutates: true,
   async run(ctx, { positionals, values }) {
-    const messageId = positionals[0];
+    const messageIds = positionals;
     const from = typeof values['from-chat'] === 'string' ? values['from-chat'] : undefined;
     const to = typeof values.to === 'string' ? values.to : undefined;
     const chat = typeof values.chat === 'string' ? values.chat : undefined;
     const text = typeof values.message === 'string' ? values.message : undefined;
-    if (!messageId) throw new CliError('usage', 'Missing the message id to forward.');
-    if (!from) throw new CliError('usage', 'Missing --from-chat: the chat or channel that holds the message.');
+    if (messageIds.length === 0 || messageIds.some((id) => !id)) throw new CliError('usage', 'Missing the message id to forward.');
+    if (!from) throw new CliError('usage', 'Missing --from-chat: the chat or channel that holds the messages.');
     if ((to === undefined) === (chat === undefined)) throw new CliError('usage', 'Choose one destination: pass exactly one of --to or --chat.');
 
     const db = openDatabase(databasePath(ctx.home, ctx.account));
@@ -55,7 +55,7 @@ const command: Command<SendResult> = {
       const client = createTeamsClient({ fetch: ctx.fetch, session });
       const result = await forwardMessage(client, await session.endpoints(), {
         sourceConversationId: source.id,
-        messageId,
+        messageIds,
         conversationId: target.id,
         ...(text?.trim() ? { text } : {}),
       });
