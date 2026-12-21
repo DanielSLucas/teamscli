@@ -86,44 +86,21 @@ test('edits and soft-deletes a message at its conversation path', async () => {
   assert.deepEqual(fake.calls.map(({ method }) => method), ['PUT', 'GET', 'DELETE', 'GET']);
 });
 
-test('forwards a message in the Teams forward format with its files, images and origin', async () => {
+test('forwards with the Teams forward endpoint and finds the result by clientmessageid', async () => {
   const sourceId = '19:source@thread.v2';
-  const source = `${TEST_ENDPOINTS.chatService}/v1/users/ME/conversations/${encodeURIComponent(sourceId)}`;
-  const files = JSON.stringify([{ fileName: 'report.pdf', objectUrl: 'https://example.test/report.pdf' }]);
   const fake = fakeFetch([
-    { url: `${source}/messages/1767261600000`, json: rawMessage({ conversationid: sourceId, content: '<p>Hi <img itemtype="http://schema.skype.com/AMSImage" itemid="ams-1"></p>', amsreferences: ['ams-1'], properties: { files } }) },
-    { url: `${source}?view=msnp24Equivalent`, json: { threadProperties: { threadType: 'meeting' } } },
-    { method: 'POST', url: `${TEST_ENDPOINTS.chatService}/v1/users/ME/conversations/${chatId}/messages`, status: 201, json: {} },
+    { method: 'POST', url: `${TEST_ENDPOINTS.chatService}/v1/users/ME/conversations/${encodeURIComponent(sourceId)}/messages/forward`, json: [{ statusCode: 200, messageId: '1767261700000' }] },
     { url: messageUrl(chatId), json: { messages: [], _metadata: {} } },
   ]);
   const client = createTeamsClient({ fetch: fake.fetch, session: fakeSession() });
 
-  await forwardMessage(client, TEST_ENDPOINTS, { sourceConversationId: sourceId, messageId: '1767261600000', conversationId: chatId, text: 'FYI <b>' });
+  const result = await forwardMessage(client, TEST_ENDPOINTS, { sourceConversationId: sourceId, messageId: '1767261600000', conversationId: chatId, text: 'FYI <b>' });
 
-  const body = fake.calls.find((call) => call.method === 'POST')?.body as Record<string, any>;
-  assert.equal(body.content, '<p>FYI &lt;b&gt;</p><blockquote itemtype="http://schema.skype.com/Forward"><p>Hi <img itemtype="http://schema.skype.com/AMSImage" itemid="ams-1"></p></blockquote>');
-  assert.deepEqual(body.amsreferences, ['ams-1']);
-  assert.equal(body.properties.files, files);
-  assert.equal(body.properties.forwardTemplateId, 'basic_forward_message_template');
-  assert.deepEqual(body.properties.originalMessageContext, {
-    originalSender: '8:orgid:synthetic',
-    originalSentTime: '2026-01-01T10:00:00.000Z',
-    messageId: 1767261600000,
-    originalThreadId: sourceId,
-    threadType: 'meeting',
-    messageType: 'RichText/Html',
+  assert.deepEqual(fake.calls[0]?.body, {
+    targetThreadIds: [chatId],
+    messageIds: ['1767261600000'],
+    templateId: 'basic_forward_message_template',
+    additionalMessage: { content: '<p>FYI &lt;b&gt;</p>', messagetype: 'RichText/Html', contenttype: 'Text', clientmessageid: result.clientMessageId },
   });
-});
-
-test('refuses to forward deleted and non-text messages', async () => {
-  const source = `${TEST_ENDPOINTS.chatService}/v1/users/ME/conversations/src`;
-  for (const raw of [rawMessage({ properties: { deletetime: 1767261800000 } }), rawMessage({ messagetype: 'Event/Call' })]) {
-    const fake = fakeFetch([
-      { url: `${source}/messages/1`, json: raw },
-      { url: `${source}?view=msnp24Equivalent`, json: {} },
-    ]);
-    const client = createTeamsClient({ fetch: fake.fetch, session: fakeSession() });
-    await assert.rejects(forwardMessage(client, TEST_ENDPOINTS, { sourceConversationId: 'src', messageId: '1', conversationId: chatId }), { code: 'usage' });
-    assert.equal(fake.calls.some((call) => call.method === 'POST'), false);
-  }
+  assert.equal(result.message, null);
 });

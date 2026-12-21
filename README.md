@@ -66,7 +66,7 @@ See [using teamscli with agents](docs/agents.md) for safe access patterns.
 | Chat text send; channel-thread replies; message edit and soft-delete | Endpoints were validated against an authorized test chat during discovery; the CLI commands are covered by tests with fakes and are pending live validation. |
 | New channel posts | Not supported yet; endpoint discovery is pending. |
 | Mentions | Not implemented or validated yet. |
-| Forward (`send forward`) | Sends Teams' native forward format, copied from forwarded messages Teams returns; covered by tests with fakes, pending live validation. |
+| Forward (`send forward`) | Uses the forward endpoint Teams web calls. Validated live on 2026-12-21 in an authorized self chat (text and inline image, with and without comment). Forwarding attached files and into channels is not validated. |
 | Verified quoted references | Not validated. The current chat `--quote` option sends a quote that Teams treats as unverified. |
 | Calendar (list, show, RSVP, Meet now, create event) | `sync` stores the event list for offline reading; the rest is online. Validated live on 2026-11-25 against the Outlook calendar the Teams Calendar app embeds, with an authorized test invitation and attendee. Cancelling and editing events are not supported. |
 | Call history (`calls list`) | Stored by `sync`, readable offline. Validated live on 2026-11-25 (read-only) against the Teams Calls History list: times, direction, state and durations match. |

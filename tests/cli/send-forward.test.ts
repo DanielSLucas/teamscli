@@ -13,14 +13,13 @@ test('send forward posts the original as a forward and stores the result', async
   seed(home, sourceId, 'group', []);
   seed(home, targetId, 'group', []);
   const fake = authenticatedFetch([
-    { url: `${base(sourceId)}/messages/1767261600000`, json: rawMessage(sourceId, '1767261600000', { content: '<p>Original</p>' }) },
-    { url: `${base(sourceId)}?view=msnp24Equivalent`, json: { threadProperties: { threadType: 'chat' } } },
-    { method: 'POST', url: `${base(targetId)}/messages`, status: 201, json: {} },
+    { method: 'POST', url: `${base(sourceId)}/messages/forward`, json: [{ statusCode: 200, messageId: '1767261700000' }] },
   ]);
   const fetch: typeof globalThis.fetch = async (input, init) => {
     if (String(input) !== messagePage(targetId)) return fake.fetch(input, init);
     const posted = chatCalls(fake.calls).find((call) => call.method === 'POST')?.body as Record<string, unknown>;
-    return new Response(JSON.stringify({ messages: [rawMessage(targetId, '1767261700000', { content: posted.content, clientmessageid: posted.clientmessageid })], _metadata: {} }));
+    const { clientmessageid } = (posted.additionalMessage as Record<string, unknown>);
+    return new Response(JSON.stringify({ messages: [rawMessage(targetId, '1767261700000', { content: '<p>See this</p><blockquote itemtype="http://schema.skype.com/Forward"><p>Original</p></blockquote>', clientmessageid })], _metadata: {} }));
   };
 
   const run = await runTestCli(['--store', home, '--account', 'work', '--json', 'send', 'forward', '1767261600000', '--from-chat', sourceId, '--chat', targetId, '--message', 'See this'], { env, fetch });
@@ -30,8 +29,9 @@ test('send forward posts the original as a forward and stores the result', async
   assert.equal(sent.id, '1767261700000');
   assert.equal(sent.conversationId, targetId);
   const body = chatCalls(fake.calls).find((call) => call.method === 'POST')?.body as Record<string, any>;
-  assert.equal(body.content, '<p>See this</p><blockquote itemtype="http://schema.skype.com/Forward"><p>Original</p></blockquote>');
-  assert.equal(body.properties.originalMessageContext.originalThreadId, sourceId);
+  assert.deepEqual(body.targetThreadIds, [targetId]);
+  assert.deepEqual(body.messageIds, ['1767261600000']);
+  assert.equal(body.additionalMessage.content, '<p>See this</p>');
 });
 
 test('send forward validates its options and refuses channel destinations', async (t) => {

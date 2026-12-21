@@ -203,9 +203,9 @@ Teams reports, per conversation, the arrival time of the last message the user r
 ### `send forward`
 
 - **Usage:** `teamscli send forward <message-id> --from-chat ID (--to TARGET | --chat ID) [--message TEXT]`
-- **Options:** `--from-chat` names the chat or channel that holds the message (it need not be synced: the CLI reads the message from Teams). Choose exactly one destination chat. `--message` adds a markdown comment above the forwarded message.
+- **Options:** `--from-chat` names the chat or channel that holds the message; the message itself need not be synced. Choose exactly one destination chat. `--message` adds a markdown comment above the forwarded message.
 - **Example:** `teamscli send forward 1767261600000 --from-chat 'Example group' --to 'Alice Example' --message 'FYI'`
-- **Changes:** Yes. Sends in Teams' native forward format: the original content, its attached files and inline images, and its origin (sender and time) shown as "Forwarded" in Teams. Updates the local store when the message is found in the first page; blocked by `--read-only`. Only text messages can be forwarded (not calls, cards or deleted messages). Destinations are chats, group chats and meetings; channels are not supported yet. Recipients see attached files only if they already have access to them.
+- **Changes:** Yes. Uses Teams' own forward: the message arrives as "Forwarded" with its original sender, time, content, files and inline images, exactly as when forwarded in Teams. Updates the local store when the message is found in the first page; blocked by `--read-only`. Destinations are chats, group chats and meetings; channels are not supported yet. An unknown message id fails with `remote` (Teams answers 403).
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`.
 
 ### `messages edit`

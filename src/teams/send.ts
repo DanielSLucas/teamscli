@@ -1,7 +1,6 @@
 import { randomInt } from 'node:crypto';
-import { CliError } from '../errors.ts';
 import type { Message } from '../models.ts';
-import { listMessages, mapMessage } from './messages.ts';
+import { listMessages } from './messages.ts';
 import type { Endpoints, TeamsClient } from './client.ts';
 import { escapeHtml, quoteHtml, toTeamsHtml, toTeamsHtmlWithMentions, type PersonMention, type QuotedMessage } from './compose.ts';
 import type { UploadedImage } from './files.ts';
@@ -70,46 +69,19 @@ export interface ForwardOptions {
   text?: string;
 }
 
-const FORWARDABLE_TYPES = new Set(['RichText/Html', 'Text']);
-
 /**
- * Forwards a message the way Teams web does (docs/teams-payloads.md, `originalMessageContext`):
- * the original content inside a Forward blockquote, its files and inline images, and its origin.
+ * Forwards a message with the endpoint Teams web uses (docs/authentication.md, "Forward"): Teams copies
+ * the content, files and inline images into a Forward blockquote and records the origin itself.
  */
 export async function forwardMessage(client: TeamsClient, endpoints: Endpoints, { sourceConversationId, messageId, conversationId, text }: ForwardOptions): Promise<{ clientMessageId: string; message: Message | null }> {
-  const source = conversationUrl(endpoints, sourceConversationId);
-  const [raw, thread] = await Promise.all([
-    client.json<Parameters<typeof mapMessage>[0] & { amsreferences?: string[] }>('chatService', `${source}/messages/${encodeURIComponent(messageId)}`),
-    client.json<{ threadProperties?: { threadType?: string } }>('chatService', `${source}?view=msnp24Equivalent`),
-  ]);
-  const original = mapMessage(raw);
-  if (original.deletedAt) throw new CliError('usage', 'The message was deleted and cannot be forwarded.');
-  if (!FORWARDABLE_TYPES.has(original.type)) throw new CliError('usage', `Only text messages can be forwarded; this one is ${original.type}.`);
-  if (!original.senderId) throw new CliError('usage', 'The message has no sender and cannot be forwarded.');
-
-  const body = original.type === 'Text' ? escapeHtml(raw.content) : raw.content;
-  const files = raw.properties?.files;
   const clientMessageId = newClientMessageId();
-  await client.json('chatService', `${conversationUrl(endpoints, conversationId)}/messages`, {
+  await client.json('chatService', `${conversationUrl(endpoints, sourceConversationId)}/messages/forward`, {
     method: 'POST',
     body: {
-      content: `${text ? toTeamsHtml(text) : ''}<blockquote itemtype="http://schema.skype.com/Forward">${body}</blockquote>`,
-      messagetype: 'RichText/Html',
-      contenttype: 'text',
-      clientmessageid: clientMessageId,
-      ...(raw.amsreferences?.length ? { amsreferences: raw.amsreferences } : {}),
-      properties: {
-        originalMessageContext: {
-          originalSender: original.senderId,
-          originalSentTime: original.createdAt,
-          messageId: Number(original.id),
-          originalThreadId: original.conversationId,
-          threadType: thread.threadProperties?.threadType ?? 'chat',
-          messageType: original.type,
-        },
-        forwardTemplateId: 'basic_forward_message_template',
-        ...(typeof files === 'string' && files !== '[]' ? { files } : {}),
-      },
+      targetThreadIds: [conversationId],
+      messageIds: [messageId],
+      templateId: 'basic_forward_message_template',
+      additionalMessage: { content: text ? toTeamsHtml(text) : '', messagetype: 'RichText/Html', contenttype: 'Text', clientmessageid: clientMessageId },
     },
   });
   const message = await firstMessage(client, endpoints, conversationId, (item) => item.clientMessageId === clientMessageId);
