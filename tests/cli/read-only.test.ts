@@ -27,6 +27,7 @@ const mutatingCommands = [
   { name: 'messages react', args: ['message-test', '--chat', 'chat-test', '--emoji', 'heart'] },
   { name: 'files download', args: ['message-test', '--chat', 'chat-test'] },
   { name: 'send file', args: ['--chat', 'chat-test', '--file', 'missing.txt'] },
+  { name: 'send forward', args: ['1767261600000', '--from-chat', 'chat-test', '--chat', 'chat-test'] },
   { name: 'calendar rsvp', args: ['event-test', 'accept'] },
   { name: 'calendar meet-now', args: [] },
   { name: 'calendar create', args: ['--subject', 'Synthetic', '--start', '2026-01-05T10:00'] },

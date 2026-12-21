@@ -200,6 +200,14 @@ Teams reports, per conversation, the arrival time of the last message the user r
 - **Changes:** Yes. Uploads and sends remotely and updates the local store when the message is found in the first page; blocked by `--read-only`. Chat members in the same organization get read access to an attached file without an email; members from outside do not, and the CLI warns about them. Channels are not supported yet. Sending a file needs membership in at least one team (that is how the CLI finds the OneDrive).
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`.
 
+### `send forward`
+
+- **Usage:** `teamscli send forward <message-id> --from-chat ID (--to TARGET | --chat ID) [--message TEXT]`
+- **Options:** `--from-chat` names the chat or channel that holds the message (it need not be synced: the CLI reads the message from Teams). Choose exactly one destination chat. `--message` adds a markdown comment above the forwarded message.
+- **Example:** `teamscli send forward 1767261600000 --from-chat 'Example group' --to 'Alice Example' --message 'FYI'`
+- **Changes:** Yes. Sends in Teams' native forward format: the original content, its attached files and inline images, and its origin (sender and time) shown as "Forwarded" in Teams. Updates the local store when the message is found in the first page; blocked by `--read-only`. Only text messages can be forwarded (not calls, cards or deleted messages). Destinations are chats, group chats and meetings; channels are not supported yet. Recipients see attached files only if they already have access to them.
+- **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`.
+
 ### `messages edit`
 
 - **Usage:** `teamscli messages edit <id> --chat ID --message TEXT`
