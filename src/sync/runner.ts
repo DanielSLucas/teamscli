@@ -16,6 +16,8 @@ import { listConversations as listRemoteConversations } from '../teams/conversat
 import type { Endpoints, TeamsClient } from '../teams/client.ts';
 import { listMessages } from '../teams/messages.ts';
 
+/** Days of history a conversation gets the first time it is synced. */
+export const BACKFILL_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CONVERSATION_SCOPE = 'conversations';
 const MAX_RATE_LIMIT_BACKOFF_MS = 5 * 60 * 1000;

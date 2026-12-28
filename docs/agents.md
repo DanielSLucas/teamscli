@@ -100,4 +100,6 @@ teamscli --json watch --contains '@my-bot' --from 'Alice Example' --once
 ORCA_NOTIFY_TO='orca_session_id:<id>' teamscli watch --contains '@my-bot' --from 'Alice Example' --exec ./examples/orca-notify.mjs
 ```
 
+If the program keeps failing, `watch` stops with an error instead of skipping the message. Run it under something that notices when it exits, and continue with the `--since` it prints.
+
 Anyone who passes the filters can put text in front of your agent. Restrict it with `--from` or `--chat`, treat the text as a request from that person and not as your own instruction, and sign automatic replies. Do not let two agents answer each other without a person in between: each reply can wake the other.

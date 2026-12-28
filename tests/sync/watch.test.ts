@@ -79,14 +79,36 @@ test('survives network failures with a growing delay, and stops when the login m
   await assert.rejects(watch([new CliError('auth_required', 'Sign in again.')]), { code: 'auth_required' });
 });
 
-test('retries a failed delivery and gives up after three attempts', async () => {
+test('retries a failed delivery before newer messages', async () => {
+  const messages = [aMessage({ id: '1', createdAt: at(1) }), aMessage({ id: '2', createdAt: at(2) })];
+  const tried: string[] = [];
+  const deliver = async ({ id }: Message) => { tried.push(id); if (tried.length === 1) throw new Error('busy'); };
+  const flaky = await watch([messages, [], []], { deliver });
+  assert.deepEqual(tried, ['1', '1', '2']);
+  assert.match(flaky.logs[0]!, /failed \(1\/3\): busy/);
+});
+
+test('once does not end while a message is left to retry', async () => {
+  const messages = [aMessage({ id: '1', createdAt: at(1) }), aMessage({ id: '2', createdAt: at(2) })];
+  const tried: string[] = [];
+  const run = await watch([messages, []], { once: true, deliver: async ({ id }) => { tried.push(id); if (tried.length === 2) throw new Error('busy'); } });
+  assert.deepEqual(tried, ['1', '2', '2']);
+  assert.deepEqual(run.result.map(({ id }) => id), ['1', '2']);
+});
+
+test('stops with an error that says where to continue instead of dropping a message', async () => {
   const message = aMessage({ id: '1', createdAt: at(1) });
   let calls = 0;
-  const flaky = await watch([[message], [], []], { deliver: async () => { if (++calls === 1) throw new Error('busy'); } });
-  assert.equal(calls, 2);
-  assert.match(flaky.logs[0]!, /failed \(1\/3\): busy/);
-  calls = 0;
-  const broken = await watch([[message], [], [], [], []], { deliver: async () => { calls++; throw new Error('broken'); } });
+  await assert.rejects(watch([[message], [], [], []], { deliver: async () => { calls++; throw new Error('broken'); } }), (error: unknown) => {
+    assert.ok(error instanceof CliError);
+    assert.match(error.message, /Message 1 was not delivered.*--since 2026-01-01T10:00:59\.999Z/);
+    assert.deepEqual(error.details, { conversationId: message.conversationId, messageId: '1', since: '2026-01-01T10:00:59.999Z' });
+    return true;
+  });
   assert.equal(calls, 3);
-  assert.match(broken.logs.at(-1)!, /giving up/);
+
+  calls = 0;
+  const gone = new CliError('usage', 'The program could not be started.');
+  await assert.rejects(watch([[message], []], { deliver: async () => { calls++; throw gone; } }), { code: 'usage', message: /could not be started/ });
+  assert.equal(calls, 1);
 });

@@ -1,13 +1,13 @@
-import { resolve } from 'node:path';
 import { readIdentity } from '../../auth/identity.ts';
 import { CliError } from '../../errors.ts';
 import type { Message } from '../../models.ts';
 import { runCommand } from '../../runtime/exec.ts';
 import { accountDir, databasePath } from '../../runtime/paths.ts';
+import { openProgram } from '../../runtime/program.ts';
 import { openDatabase } from '../../store/database.ts';
 import { resolvePerson } from '../../store/resolve.ts';
-import { acquireSyncLock, SYNC_RUNNING } from '../../sync/lock.ts';
-import { runSync } from '../../sync/runner.ts';
+import { tryAcquireSyncLock } from '../../sync/lock.ts';
+import { BACKFILL_DAYS, runSync } from '../../sync/runner.ts';
 import { runWatch } from '../../sync/watch.ts';
 import { createTeamsClient } from '../../teams/client.ts';
 import type { Command } from '../command.ts';
@@ -32,7 +32,7 @@ const command: Command<Message[]> = {
     chat: { valueName: 'ID', description: 'Only this chat or channel (id, short id or name).' },
     from: { valueName: 'PERSON', description: 'Only messages from this person (id, name or email).' },
     once: { description: 'Print the matching messages and exit.' },
-    exec: { valueName: 'FILE', description: 'Run this program for each message, with the message JSON on stdin.' },
+    exec: { valueName: 'FILE', description: 'Run this program for each message, with the message JSON on stdin; stops if it keeps failing.' },
     since: { valueName: 'ISO', description: 'Also deliver messages created after this timestamp (default: now).' },
     interval: { valueName: 'SECONDS', description: 'Wait this many seconds between syncs.' },
   },
@@ -57,7 +57,9 @@ const command: Command<Message[]> = {
     if (since !== undefined && !Number.isFinite(Date.parse(since))) throw new CliError('usage', '--since must be a valid ISO 8601 timestamp.');
     const after = (since === undefined ? ctx.now() : new Date(since)).toISOString();
 
-    // Read-only first: a missing store must say "run sync", not start a 90-day backfill here.
+    const program = exec === undefined ? null : openProgram(exec, runCommand);
+
+    // Read-only first: a missing store must say "run sync", not start the first backfill here.
     openDatabase(databasePath(ctx.home, ctx.account), { readOnly: true }).close();
     const db = openDatabase(databasePath(ctx.home, ctx.account));
     const controller = new AbortController();
@@ -66,6 +68,7 @@ const command: Command<Message[]> = {
     process.once('SIGTERM', onSignal);
     try {
       const session = teamsSession(ctx);
+      let waiting = false;
       const client = createTeamsClient({ fetch: ctx.fetch, session });
       const selfId = readIdentity(ctx.home, ctx.account)?.userId ?? (await session.account()).userId;
       return await runWatch({
@@ -76,22 +79,29 @@ const command: Command<Message[]> = {
         sleep,
         log: ctx.log,
         sync: async () => {
-          const release = lockUnlessSyncing(accountDir(ctx.home, ctx.account));
-          if (!release) return;
+          // Another sync that holds the lock is already filling the store.
+          const release = tryAcquireSyncLock(accountDir(ctx.home, ctx.account));
+          if (!release) {
+            if (!waiting) ctx.log('Another sync is running for this account; watching what it stores.');
+            waiting = true;
+            return;
+          }
+          waiting = false;
           try {
             await runSync({
-              db, client, endpoints: await session.endpoints(), days: 1, now: ctx.now, log: () => {}, selfId,
+              db, client, endpoints: await session.endpoints(), days: BACKFILL_DAYS, now: ctx.now, log: () => {}, selfId,
               calendar: false, signal: controller.signal,
+              // Fatal errors reach `runWatch`; the others would hide a chat whose messages could not be read.
+              emit: ({ type, data }) => {
+                if (type === 'sync.error' && !data.fatal) ctx.log(`Watch warning: ${data.message}${data.conversationId === null ? '' : ` Chat: ${data.conversationId}`}`);
+              },
             });
           } finally {
             release();
           }
         },
         deliver: async (message) => {
-          if (exec !== undefined) {
-            const { code, stderr } = await runCommand(resolve(exec), [], JSON.stringify(message));
-            if (code !== 0) throw new Error(`the program exited with ${code}. ${stderr.trim().slice(0, 300)}`);
-          }
+          await program?.(JSON.stringify(message));
           ctx.emit('message.new', message);
         },
       });
@@ -103,16 +113,6 @@ const command: Command<Message[]> = {
   },
   render: renderMessages,
 };
-
-/** Null when another sync holds the lock: it is already filling the store. */
-function lockUnlessSyncing(directory: string): (() => void) | null {
-  try {
-    return acquireSyncLock(directory);
-  } catch (error) {
-    if (error instanceof CliError && error.message === SYNC_RUNNING) return null;
-    throw error;
-  }
-}
 
 function text(value: string | boolean | string[] | boolean[] | undefined, name: string): string | undefined {
   if (value === undefined) return undefined;

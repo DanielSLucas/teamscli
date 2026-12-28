@@ -4,7 +4,7 @@ import { openDatabase } from '../../store/database.ts';
 import { accountDir, databasePath } from '../../runtime/paths.ts';
 import { acquireSyncLock } from '../../sync/lock.ts';
 import { emitEvent, type SyncEvent } from '../../sync/events.ts';
-import { runSync, runSyncFollow } from '../../sync/runner.ts';
+import { BACKFILL_DAYS, runSync, runSyncFollow } from '../../sync/runner.ts';
 import { createTeamsClient } from '../../teams/client.ts';
 import type { Command } from '../command.ts';
 import { teamsSession } from '../session.ts';
@@ -21,7 +21,7 @@ const command: Command = {
   },
   mutates: true,
   async run(ctx, { values }) {
-    const days = Number(values.days ?? '90');
+    const days = Number(values.days ?? BACKFILL_DAYS);
     if (!Number.isSafeInteger(days) || days < 1) throw new CliError('usage', '--days must be a positive integer.');
     const follow = values.follow === true;
     if (values.interval !== undefined && !follow) throw new CliError('usage', '--interval requires --follow.');
@@ -43,7 +43,7 @@ const command: Command = {
     let releaseLock: (() => void) | null = null;
     try {
       const directory = accountDir(ctx.home, ctx.account);
-      releaseLock = acquireSyncLock(directory);
+      releaseLock = await acquireSyncLock(directory, { sleep: sleepUntilAbort, log: ctx.log, signal: controller.signal });
       db = openDatabase(databasePath(ctx.home, ctx.account));
       const session = teamsSession(ctx);
       if (readIdentity(ctx.home, ctx.account) === null) {

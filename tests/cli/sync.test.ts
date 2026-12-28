@@ -154,7 +154,15 @@ test('sync interval requires follow and sync rejects an occupied account lock', 
   const accountDir = join(home, 'accounts', 'work');
   mkdirSync(accountDir, { recursive: true });
   writeFileSync(join(accountDir, 'sync.lock'), `${process.pid}\n`, { mode: 0o600 });
-  const occupied = await runTestCli(['--store', home, '--account', 'work', '--json', 'sync'], { env });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let finished = false;
+  const pending = runTestCli(['--store', home, '--account', 'work', '--json', 'sync'], { env }).finally(() => { finished = true; });
+  while (!finished) {
+    t.mock.timers.tick(500);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const occupied = await pending;
+  assert.match(occupied.stderr, /waiting up to 15 seconds/);
   assert.equal(occupied.code, 2);
   assert.match(JSON.parse(occupied.stdout).error.message, /Another sync is already running/);
 });
