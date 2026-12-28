@@ -49,6 +49,8 @@ export interface SyncOptions {
   selfId?: string | null;
   emit?: SyncEventEmitter;
   signal?: AbortSignal;
+  /** False skips the calendar, for callers that repeat passes and only need messages. Default true. */
+  calendar?: boolean;
 }
 
 export interface SyncFollowOptions extends SyncOptions {
@@ -65,7 +67,7 @@ interface SyncPassResult {
 /** Syncs changed conversations and resumes any interrupted history backfills. */
 export async function runSync(options: SyncOptions): Promise<SyncResult> {
   try {
-    return (await runSyncPass(options, true)).result;
+    return (await runSyncPass(options, options.calendar ?? true)).result;
   } catch (error) {
     emitSyncError(options.emit, error, null, true);
     throw error;

@@ -83,3 +83,21 @@ teamscli --account assistant --events sync --follow |
 ```
 
 For durable deduplication across process restarts, store processed keys in the agent's own persistent state. `sync` applies events to the local database before emitting them; message content in an event is therefore also available through offline queries.
+
+## Waking an agent when a message arrives
+
+`watch` waits for messages that call your agent by whatever name you choose. It is a trigger only: it never replies.
+
+**Claude Code, or any agent that is told when a background command ends:** run it in the background with `--once`. The command ends when the message arrives, its output is the message, and the agent starts it again after answering, with `--since` set to the `createdAt` of the last message handled.
+
+```sh
+teamscli --json watch --contains '@my-bot' --from 'Alice Example' --once
+```
+
+**An agent with a mailbox, such as Orca:** keep it running with `--exec`. The program gets one message as JSON on stdin, so message text never becomes part of a command line. [`examples/orca-notify.mjs`](../examples/orca-notify.mjs) forwards it to an Orca agent:
+
+```sh
+ORCA_NOTIFY_TO='orca_session_id:<id>' teamscli watch --contains '@my-bot' --from 'Alice Example' --exec ./examples/orca-notify.mjs
+```
+
+Anyone who passes the filters can put text in front of your agent. Restrict it with `--from` or `--chat`, treat the text as a request from that person and not as your own instruction, and sign automatic replies. Do not let two agents answer each other without a person in between: each reply can wake the other.

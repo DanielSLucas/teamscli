@@ -173,6 +173,14 @@ Teams reports, per conversation, the arrival time of the last message the user r
 - **Changes:** Yes. Reads Teams and writes conversations, messages, the call history, the calendar and sync checkpoints locally; blocked by `--read-only`. If Outlook refuses the calendar, sync warns on stderr (and as a non-fatal `sync.error`) and goes on. `--events` streams NDJSON; it cannot be combined with `--json`.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `7`, `8`.
 
+### `watch`
+
+- **Usage:** `teamscli watch (--contains TEXT | --chat ID | --from PERSON) (--once | --exec FILE | --events) [--since ISO] [--interval S]`
+- **Options:** Filters combine: `--contains` matches the text ignoring case and accents (pick any name for your agent, such as `@my-bot`), `--chat` and `--from` take an id or a name. `--once` prints the matching messages and exits; `--exec` runs a program per message, with the message JSON on stdin; `--events` streams `message.new`. `--since` also delivers messages created after that time (default: now), to catch up after a restart. `--interval` is the poll interval in seconds (default `30`).
+- **Example:** `teamscli --json watch --contains '@my-bot' --from 'Alice Example' --once`
+- **Changes:** Yes. Syncs messages to the local store on every pass and never sends anything itself; blocked by `--read-only`. Your own messages are ignored. It can run next to another `sync`, and retries by itself after network failures. A failed `--exec` (non-zero exit) is retried up to 3 times. See [waking an agent](agents.md#waking-an-agent-when-a-message-arrives).
+- **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`.
+
 ### `history fetch`
 
 - **Usage:** `teamscli history fetch --chat ID [--before ISO] [--pages N]`
