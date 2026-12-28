@@ -33,7 +33,7 @@ test('files download saves inline images and attached files with the right crede
     { path: join(dir, 'report.pdf'), bytes: 11, contentType: 'application/pdf' },
   ]);
   assert.equal(readFileSync(join(dir, 'report.pdf'), 'utf8'), '"pdf-bytes"');
-  assert.equal(statSync(join(dir, 'report.pdf')).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(statSync(join(dir, 'report.pdf')).mode & 0o777, 0o600);
   assert.equal(fake.calls.find((call) => call.url === imageUrl)?.headers.authorization, 'skype_token test-skypetoken');
   assert.match(String(fake.calls.find((call) => call.url === sharesUrl)?.headers.authorization), /^Bearer /);
   assert.ok(fake.calls.some((call) => call.url === AAD_TOKEN_URL && String(call.body).includes(encodeURIComponent('https://contoso-my.sharepoint.com/.default'))));
