@@ -155,6 +155,23 @@ export function listUnreadMessages(
   return rows.map(toMessage);
 }
 
+/** Messages from other people created after an instant, oldest first; the same kinds a person would read as `UNREAD`. */
+export function listIncomingMessages(
+  db: DatabaseSync,
+  { after, selfId, conversationId, senderId }: { after: string; selfId: string | null; conversationId?: string; senderId?: string },
+): Message[] {
+  return db.prepare(`
+    SELECT ${MESSAGE_COLUMNS} FROM messages m
+    WHERE m.created_at > :after
+      AND m.deleted_at IS NULL
+      AND m.type IN ('Text', 'RichText/Html', 'RichText/Media_Card')
+      AND (:selfId IS NULL OR m.sender_id IS NOT :selfId)
+      AND (:conversationId IS NULL OR m.conversation_id = :conversationId)
+      AND (:senderId IS NULL OR m.sender_id = :senderId)
+    ORDER BY m.created_at, m.id
+  `).all({ after, selfId, conversationId: conversationId ?? null, senderId: senderId ?? null }).map(toMessage);
+}
+
 export function getMessage(db: DatabaseSync, conversationId: string, id: string): Message | null {
   const row = db.prepare(`SELECT ${MESSAGE_COLUMNS} FROM messages m WHERE conversation_id = ? AND id = ?`).get(conversationId, id);
   return row ? toMessage(row) : null;

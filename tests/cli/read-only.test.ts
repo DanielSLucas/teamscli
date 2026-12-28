@@ -20,6 +20,7 @@ const mutatingCommands = [
   { name: 'accounts use', args: ['work'] },
   { name: 'accounts remove', args: ['work', '--yes'] },
   { name: 'sync', args: [] },
+  { name: 'watch', args: ['--once', '--contains', 'synthetic'] },
   { name: 'history fetch', args: ['--chat', 'chat-test'] },
   { name: 'send text', args: ['--chat', 'chat-test', '--message', 'Synthetic'] },
   { name: 'messages edit', args: ['message-test', '--chat', 'chat-test', '--message', 'Synthetic'] },

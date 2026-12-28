@@ -4,6 +4,9 @@ import { CliError } from '../errors.ts';
 
 const LOCK_NAME = 'sync.lock';
 
+/** Message of the error thrown while another process holds the lock. */
+export const SYNC_RUNNING = 'Another sync is already running for this account. Stop it before starting another sync.';
+
 /** Acquires the per-account sync lock and returns an idempotent release function. */
 export function acquireSyncLock(accountDir: string): () => void {
   mkdirSync(accountDir, { recursive: true, mode: 0o700 });
@@ -31,7 +34,7 @@ export function acquireSyncLock(accountDir: string): () => void {
       }
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       if (isOwnerAlive(path)) {
-        throw new CliError('usage', 'Another sync is already running for this account. Stop it before starting another sync.');
+        throw new CliError('usage', SYNC_RUNNING);
       }
       try {
         unlinkSync(path);
