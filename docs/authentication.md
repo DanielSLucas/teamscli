@@ -183,6 +183,7 @@ Captured in the notes chat (`48:notes`) on one of the user's own messages; the r
   - named: `fire`, `penguin`, `yes`;
   - code point + name: `1f440_eyes`;
   - org custom emoji: `<name>;<object id>`, e.g. `parrot;0-eus-d3-…`; image under `asyncgw …/objects/<id>`, list in `GET csa/…/api/v1/customemoji/metadata` (not read by the CLI).
+- Emotes in message content (validated 2026-12-28 in a self chat): `<img itemtype="http://schema.skype.com/CustomEmoji" itemid="<name>;<object id>" alt="<name>" src="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/<object id>/views/imgt2_anim" style="width:20px; height:20px">`. Works for the org's emoji and for any image uploaded with `pish/image` (animated GIF included); the client shows 20px even when `style` asks for 64px. An SVG uploads, but every view answers 415. View `imgo` is always a still JPEG; `imgpsh_fullsize_anim` keeps GIF frames and PNG transparency.
 - Key → emoji: the web client downloads `teams.public.onecdn.static.microsoft/evergreen-assets/personal-expressions/v1/metadata/<hash>/<locale>.json` (public, no auth): `categories[].emoticons[]` with `id`, `unicode`, `description`, `shortcuts`, `diverse`. 1660 ids, all with `unicode`; `id` is exactly the reaction `key`. The `<hash>` changes with releases (no stable URL), so a copy has to be vendored.
 - The web client also `PUT`s `…/users/ME/properties?name=recentReactions` after a picker reaction (recents list); not needed to react.
 - Not verified: channel messages and channel replies, and the key of a skin-tone variant (`diverse: true` in 298 ids).

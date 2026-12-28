@@ -1,3 +1,5 @@
+import type { Emotes } from './emotes.ts';
+
 // Builds the HTML body Teams expects (`messagetype: RichText/Html`) from user text. Nothing the user
 // types reaches the output as markup: every segment is escaped, and only the markdown below is rendered.
 
@@ -6,10 +8,16 @@
  * lines separate paragraphs and single newlines become `<br>`; `#` headings (`#`/`##` -> h2, deeper
  * -> h3), `>` quotes, `-`/`*`/`+` and `1.` lists (nested by indentation), `|` tables with a `---`
  * separator row and fenced code blocks with an optional language. Inline: `**bold**`, `*italic*`,
- * `` `code` ``, `[text](url)` and bare URLs; links only with http or https (anything else stays literal text).
+ * `` `code` ``, `[text](url)` and bare URLs; links only with http or https (anything else stays literal text);
+ * `![text](url)` for GIFs hosted by Giphy, and `:name:` for each of `emotes`.
  */
-export function toTeamsHtml(text: string): string {
-  return blocks(text.replace(/\r\n?/g, '\n').split('\n'), { codeBlocks: 0 });
+export function toTeamsHtml(text: string, emotes: Emotes = new Map()): string {
+  return blocks(text.replace(/\r\n?/g, '\n').split('\n'), { codeBlocks: 0, emotes });
+}
+
+interface State {
+  codeBlocks: number;
+  emotes: Emotes;
 }
 
 const FENCE = /^\s*```\s*([\w+#.-]*)\s*$/;
@@ -19,7 +27,7 @@ const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_SEPARATOR = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/;
 
-function blocks(lines: string[], state: { codeBlocks: number }): string {
+function blocks(lines: string[], state: State): string {
   let html = '';
   let index = 0;
   let gap = false;
@@ -53,7 +61,7 @@ function blocks(lines: string[], state: { codeBlocks: number }): string {
     } else if (heading) {
       index++;
       const tag = heading[1]!.length <= 2 ? 'h2' : 'h3';
-      html += `<${tag}>${inline(heading[2]!)}</${tag}>`;
+      html += `<${tag}>${inline(heading[2]!, state.emotes)}</${tag}>`;
     } else if (QUOTE.test(line)) {
       const quoted = take((next) => QUOTE.test(next)).map((next) => QUOTE.exec(next)![1]!);
       html += `<blockquote>${blocks(quoted, state)}</blockquote>`;
@@ -61,11 +69,11 @@ function blocks(lines: string[], state: { codeBlocks: number }): string {
       html += list(take((next) => next.trim() !== '' && (ITEM.test(next) || indent(next) > indent(line))), state);
     } else if (TABLE_ROW.test(line) && TABLE_SEPARATOR.test(lines[index + 1] ?? '')) {
       const [header, , ...rows] = take((next) => TABLE_ROW.test(next));
-      html += `<table><tbody>${row(header!, 'th')}${rows.map((next) => row(next, 'td')).join('')}</tbody></table>`;
+      html += `<table><tbody>${row(header!, 'th', state.emotes)}${rows.map((next) => row(next, 'td', state.emotes)).join('')}</tbody></table>`;
     } else {
       const paragraph = take((next) => next.trim() !== '' && !startsBlock(next));
       if (paragraph.length === 0) paragraph.push(lines[index++]!); // a table row without separator
-      html += `<p>${paragraph.map((next) => inline(next.trim())).join('<br>')}</p>`;
+      html += `<p>${paragraph.map((next) => inline(next.trim(), state.emotes)).join('<br>')}</p>`;
     }
   }
   return html;
@@ -76,7 +84,7 @@ function startsBlock(line: string): boolean {
 }
 
 /** Consecutive items at the first item's indentation; deeper lines belong to the item above them. */
-function list(lines: string[], state: { codeBlocks: number }): string {
+function list(lines: string[], state: State): string {
   const first = ITEM.exec(lines[0]!)!;
   const depth = first[1]!.length;
   const tag = /\d/.test(first[2]!) ? 'ol' : 'ul';
@@ -86,12 +94,12 @@ function list(lines: string[], state: { codeBlocks: number }): string {
     if (item && item[1]!.length <= depth) items.push({ text: item[3]!, children: [] });
     else items.at(-1)!.children.push(line);
   }
-  return `<${tag}>${items.map(({ text, children }) => `<li>${inline(text)}${children.length ? blocks(children, state) : ''}</li>`).join('')}</${tag}>`;
+  return `<${tag}>${items.map(({ text, children }) => `<li>${inline(text, state.emotes)}${children.length ? blocks(children, state) : ''}</li>`).join('')}</${tag}>`;
 }
 
-function row(line: string, cell: 'th' | 'td'): string {
+function row(line: string, cell: 'th' | 'td', emotes: Emotes): string {
   const cells = line.trim().slice(1, -1).split('|');
-  return `<tr>${cells.map((value) => `<${cell}>${inline(value.trim())}</${cell}>`).join('')}</tr>`;
+  return `<tr>${cells.map((value) => `<${cell}>${inline(value.trim(), emotes)}</${cell}>`).join('')}</tr>`;
 }
 
 function indent(line: string): number {
@@ -113,7 +121,7 @@ export interface MentionReference {
 }
 
 /** Renders mentions as Teams HTML and returns the references in content order. */
-export function toTeamsHtmlWithMentions(text: string, people: PersonMention[]): { content: string; mentions: MentionReference[] } {
+export function toTeamsHtmlWithMentions(text: string, people: PersonMention[], emotes: Emotes = new Map()): { content: string; mentions: MentionReference[] } {
   const body = text.replace(/\r\n?/g, '\n');
   const normalized = normalizeWithOffsets(body);
   const ranges: Array<{ start: number; end: number; person: number }> = [];
@@ -148,7 +156,7 @@ export function toTeamsHtmlWithMentions(text: string, people: PersonMention[]): 
     displayName: people[person]!.displayName,
   }));
   // shortcut: multiple mention itemid sequencing is not live-verified; validate when Teams is available.
-  let content = toTeamsHtml(marked);
+  let content = toTeamsHtml(marked, emotes);
   for (let index = 0; index < people.length; index++) {
     const person = people[index]!;
     content = content.replaceAll(marker(index), `<readonly class="skipProofing" itemtype="http://schema.skype.com/Mention" spellcheck="false">`
@@ -180,19 +188,21 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ENTITIES[char] ?? char);
 }
 
-// Code span | [text](http url) | bare http url. Matched on raw text; each piece is escaped on its own.
-const INLINE = /`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'`]+)/gi;
+// Code span | [text](http url) | bare http url | ![text](giphy url). Matched on raw text; each piece is escaped on its own.
+const INLINE = /`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'`]+)|!\[([^\]\uE000]*)\]\((https:\/\/(?:[a-z\d]+\.)?giphy\.com\/[\w.\/?=&%-]+)\)/gi;
 
-function inline(line: string): string {
+function inline(line: string, emotes: Emotes): string {
+  const prose = (value: string) => withEmotes(emphasis(escapeHtml(value)), emotes);
   let html = '';
   let last = 0;
   for (const match of line.matchAll(INLINE)) {
-    html += emphasis(escapeHtml(line.slice(last, match.index)));
-    const [whole, code, label, url, bare] = match;
+    html += prose(line.slice(last, match.index));
+    const [whole, code, label, url, bare, gifText, gifUrl] = match;
     if (code !== undefined) html += `<code>${escapeHtml(code)}</code>`;
     else if (label !== undefined && url !== undefined) {
-      html += url.includes('\uE000teamscli-mention-') ? escapeHtml(whole) : link(url, emphasis(escapeHtml(label)));
+      html += url.includes('\uE000teamscli-mention-') ? escapeHtml(whole) : link(url, prose(label));
     }
+    else if (gifUrl !== undefined) html += gif(gifUrl, gifText || 'GIF') ?? escapeHtml(whole);
     else if (bare !== undefined) {
       if (bare.includes('\uE000teamscli-mention-')) {
         html += escapeHtml(bare);
@@ -205,7 +215,27 @@ function inline(line: string): string {
     }
     last = match.index + whole.length;
   }
-  return html + emphasis(escapeHtml(line.slice(last)));
+  return html + prose(line.slice(last));
+}
+
+/** Replaces `:name:` in rendered text (no attributes yet, only `<strong>` and `<em>`). Teams always shows them at 20px. */
+function withEmotes(html: string, emotes: Emotes): string {
+  for (const [name, objectId] of emotes) {
+    const [alt, id] = [escapeHtml(name), escapeHtml(objectId)];
+    html = html.replaceAll(`:${alt}:`, () => `<img alt="${alt}" itemid="${alt};${id}" itemtype="http://schema.skype.com/CustomEmoji" src="${EMOTE_MEDIA}/${id}/views/imgt2_anim" style="width:20px; height:20px">`);
+  }
+  return html;
+}
+
+const EMOTE_MEDIA = 'https://us-prod.asyncgw.teams.microsoft.com/v1/objects';
+
+/** An animated GIF as the Teams GIF picker sends it; accepts a Giphy page or a direct `.gif` address. */
+function gif(url: string, text: string): string | null {
+  const { hostname, pathname } = new URL(url);
+  const page = /^(?:www\.)?giphy\.com$/.test(hostname) ? /^\/gifs\/(?:[^/]*-)?([a-z\d]+)\/?$/i.exec(pathname)?.[1] : undefined;
+  if (!page && !pathname.endsWith('.gif')) return null;
+  const src = page ? `https://media.giphy.com/media/${page}/giphy.gif` : url;
+  return `<img src="${escapeHtml(src)}" width="250" alt="${escapeHtml(text)}" style="height:auto; margin-top:4px; max-width:100%">`;
 }
 
 function link(url: string, label: string): string {

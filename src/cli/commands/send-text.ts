@@ -1,12 +1,18 @@
+import { readFileSync } from 'node:fs';
+import { extname } from 'node:path';
 import { CliError } from '../../errors.ts';
 import type { Message } from '../../models.ts';
 import { readIdentity } from '../../auth/identity.ts';
+import { runCommand } from '../../runtime/exec.ts';
 import { databasePath } from '../../runtime/paths.ts';
+import { svgToPng } from '../../runtime/svg.ts';
 import { resolveConversation, resolvePerson } from '../../store/resolve.ts';
 import { openDatabase } from '../../store/database.ts';
 import { getMessage, upsertMessages } from '../../store/messages.ts';
 import { getPersonName } from '../../store/people.ts';
 import { createTeamsClient } from '../../teams/client.ts';
+import { emoteNames, fetchCustomEmoji, type Emotes } from '../../teams/emotes.ts';
+import { uploadImage } from '../../teams/files.ts';
 import { sendText } from '../../teams/send.ts';
 import type { Command } from '../command.ts';
 import { renderHuman, renderMessageDetail } from '../output.ts';
@@ -17,7 +23,7 @@ type SendResult = Message | { sent: true; clientMessageId: string };
 const command: Command<SendResult> = {
   name: 'send text',
   summary: 'Send a text message to a chat or reply in a channel thread',
-  usage: '(--to TARGET | --chat ID | --channel ID) [TEXT | --message TEXT] [--mention PERSON] [--reply-to ID] [--quote ID]',
+  usage: '(--to TARGET | --chat ID | --channel ID) [TEXT | --message TEXT] [--mention PERSON] [--emote NAME=PATH] [--reply-to ID] [--quote ID]',
   arguments: '[TEXT]  Optional message text after the destination options',
   options: {
     to: { type: 'string' },
@@ -27,6 +33,7 @@ const command: Command<SendResult> = {
     'reply-to': { type: 'string' },
     quote: { type: 'string' },
     mention: { type: 'string', multiple: true },
+    emote: { type: 'string', multiple: true },
   },
   optionHelp: {
     to: { valueName: 'TARGET', description: 'Chat or person to message by id or name.' },
@@ -36,6 +43,7 @@ const command: Command<SendResult> = {
     'reply-to': { valueName: 'ID', description: 'Reply to this channel message.' },
     quote: { valueName: 'ID', description: 'Quote this locally stored chat message.' },
     mention: { valueName: 'PERSON', description: 'Mention a person from the local data; may be repeated.' },
+    emote: { valueName: 'NAME=PATH', description: 'Image (png, jpg, gif, webp, svg) shown where the text says :NAME:; may be repeated. Your organization\'s custom emoji need no option.' },
   },
   maxPositionals: 1,
   mutates: true,
@@ -58,6 +66,8 @@ const command: Command<SendResult> = {
     if (!messageText?.trim()) throw new CliError('usage', 'Missing the message text: pass it after the options or with --message.');
     if (replyTo === '' || quoteId === '') throw new CliError('usage', '--reply-to and --quote must not be empty.');
 
+    const images = await readEmotes(stringOptions(values, 'emote'), messageText);
+
     const db = openDatabase(databasePath(ctx.home, ctx.account));
     try {
       const session = teamsSession(ctx);
@@ -77,6 +87,8 @@ const command: Command<SendResult> = {
       if (conversation.kind !== 'channel' && replyTo !== undefined) {
         throw new CliError('usage', '--reply-to is only supported for channel messages.');
       }
+      // shortcut: uploaded images were only validated in chats.
+      if (conversation.kind === 'channel' && images.length > 0) throw new CliError('usage', '--emote is only supported in chats.');
       if (conversation.kind === 'channel' && quoteId !== undefined) {
         throw new CliError('usage', '--quote is only supported in chats.');
       }
@@ -91,12 +103,30 @@ const command: Command<SendResult> = {
 
       if (quoted) ctx.log('The quoted message is not verified by Teams.');
       const client = createTeamsClient({ fetch: ctx.fetch, session });
-      const result = await sendText(client, await session.endpoints(), {
+      const endpoints = await session.endpoints();
+      let emotes: Emotes = new Map();
+      if (emoteNames(messageText).some((name) => !images.some((image) => image.name === name))) {
+        try {
+          emotes = await fetchCustomEmoji(client, endpoints);
+        } catch (error) {
+          if (!(error instanceof CliError) || error.code !== 'remote') throw error;
+          ctx.log('Could not read the custom emoji of your organization; their names are sent as text.');
+        }
+      }
+      const uploads: string[] = [];
+      for (const { name, file, data } of images) {
+        const { id } = await uploadImage(client, conversation.id, file, data);
+        emotes.set(name, id);
+        uploads.push(id);
+      }
+      const result = await sendText(client, endpoints, {
         conversationId: conversation.id,
         ...(reply ? { replyTo: reply.parentId ?? reply.id } : {}),
         channelPost: conversation.kind === 'channel' && replyTo === undefined,
         text: messageText,
         ...(mentions.length > 0 ? { mentions } : {}),
+        emotes,
+        uploads,
         ...(quoted ? { quote: { id: quoted.id, senderId: quoted.senderId!, senderName: quoted.senderName!, text: quoted.text } } : {}),
       });
       if (!result.message) {
@@ -120,6 +150,30 @@ const command: Command<SendResult> = {
   },
   render: (result) => 'sent' in result ? renderHuman(result) : renderMessageDetail(result),
 };
+
+const EMOTE_FORMATS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg']);
+
+/** Reads each `NAME=PATH`, before anything is sent. */
+async function readEmotes(options: string[], text: string): Promise<Array<{ name: string; file: string; data: Uint8Array<ArrayBuffer> }>> {
+  const names = emoteNames(text);
+  const emotes = [];
+  for (const value of options) {
+    const [, name, path] = /^([^=]+)=(.+)$/.exec(value) ?? [];
+    if (!name || !path) throw new CliError('usage', '--emote must be NAME=PATH.');
+    if (!names.includes(name)) throw new CliError('usage', `The message text does not contain :${name}: (letters, digits, _ and - only), where the emote goes.`);
+    const format = extname(path).slice(1).toLowerCase();
+    if (!EMOTE_FORMATS.has(format)) throw new CliError('usage', '--emote must be a png, jpg, gif, webp or svg image.');
+    let data: Uint8Array<ArrayBuffer>;
+    try {
+      data = new Uint8Array(readFileSync(path));
+    } catch (error) {
+      throw new CliError('usage', `Could not read the --emote file: ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}.`);
+    }
+    if (format === 'svg') emotes.push({ name, file: `${name}.png`, data: await svgToPng(path, runCommand) });
+    else emotes.push({ name, file: `${name}.${format}`, data });
+  }
+  return emotes;
+}
 
 function option(values: Record<string, string | boolean | string[] | boolean[] | undefined>, name: string): string | undefined {
   const value = values[name];
