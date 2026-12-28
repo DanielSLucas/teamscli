@@ -37,7 +37,7 @@ const sentMessage = (calls: Array<{ method: string; url: string; body: unknown }
 
 test('send file sends an image inline through Teams media', async (t) => {
   const { home, dir } = setup(t);
-  writeFileSync(join(dir, 'chart.PNG'), 'png-bytes');
+  writeFileSync(join(dir, 'chart.PNG'), Buffer.from('89504e470d0a1a0a0000000d494844520000004000000014', 'hex'));
   const fake = authenticatedFetch([
     { method: 'POST', url: media, status: 201, json: { id: '0-wus-d1-synthetic' } },
     { method: 'PUT', url: `${media}/0-wus-d1-synthetic/content/imgpsh`, status: 201 },
@@ -54,7 +54,7 @@ test('send file sends an image inline through Teams media', async (t) => {
   assert.deepEqual(create.body, { type: 'pish/image', permissions: { [chatId]: ['read'] }, filename: 'chart.PNG' });
   assert.equal(fake.calls.find((call) => call.method === 'PUT')?.headers['content-type'], 'application/octet-stream');
   const body = sentMessage(fake.calls);
-  assert.equal(body.content, '<p>See <strong>this</strong></p><p><img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-synthetic/views/imgo" itemtype="http://schema.skype.com/AMSImage" itemscope="png" alt="image" id="x_0-wus-d1-synthetic" itemid="0-wus-d1-synthetic"></p>');
+  assert.equal(body.content, '<p>See <strong>this</strong></p><p><img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-synthetic/views/imgo" itemtype="http://schema.skype.com/AMSImage" itemscope="png" width="64" height="20" alt="image" id="x_0-wus-d1-synthetic" itemid="0-wus-d1-synthetic"></p>');
   assert.deepEqual(body.amsreferences, ['0-wus-d1-synthetic']);
   assert.ok(!fake.calls.some((call) => call.url.includes('sharepoint')));
 });

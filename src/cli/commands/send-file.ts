@@ -10,6 +10,7 @@ import { getMessage, upsertMessages } from '../../store/messages.ts';
 import { listMembers } from '../../store/people.ts';
 import { createTeamsClient } from '../../teams/client.ts';
 import { uploadFile, uploadImage } from '../../teams/files.ts';
+import { imageSize } from '../../teams/image-size.ts';
 import { sendAttachment } from '../../teams/send.ts';
 import type { Command } from '../command.ts';
 import { renderHuman, renderMessageDetail } from '../output.ts';
@@ -70,7 +71,7 @@ const command: Command<SendResult> = {
       let attachment: Parameters<typeof sendAttachment>[2];
       if (IMAGE_FORMATS.has(format)) {
         const image = await uploadImage(client, conversation.id, name, data);
-        attachment = { conversationId: conversation.id, image: { ...image, format }, displayName };
+        attachment = { conversationId: conversation.id, image: { ...image, format, size: imageSize(data) }, displayName };
       } else {
         const others = listMembers(db, conversation.id).map((member) => member.personId).filter((id) => id !== selfId);
         const readers = others.flatMap((id) => id.match(/^8:orgid:([\da-f-]{36})$/i)?.[1] ?? []);
