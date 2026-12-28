@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createTeamsClient } from '../../src/teams/client.ts';
-import { listMessages, mapMessage, reactionKey, type MessagePage } from '../../src/teams/messages.ts';
+import { listMessages, mapMessage, messageText, reactionKey, type MessagePage } from '../../src/teams/messages.ts';
 import { fakeFetch, fakeSession, TEST_ENDPOINTS } from '../helpers/fake-fetch.ts';
 
 type Json = any;
@@ -133,6 +133,16 @@ test('inline images and attached files become placeholders in text', () => {
   const deleted = mapMessage({ ...raw, content: '', properties: { ...raw.properties, deletetime: 1768478500000 } });
   assert.deepEqual([deleted.text, deleted.files], ['', []]);
   assert.deepEqual(mapMessage({ ...raw, properties: { files: 'not json' } }).files, []);
+});
+
+test('emoji, custom emoji and GIFs show in text', () => {
+  const emoji = '<img itemscope="" itemtype="http://schema.skype.com/Emoji" itemid="cool" src="https://example.com/20_f.png" title="Cool" alt="😎" style="width:20px; height:20px">';
+  const custom = '<img alt="parrot" itemid="parrot;0-x" itemtype="http://schema.skype.com/CustomEmoji" src="https://example.com/x">';
+  const gif = (alt: string) => `<img src="https://media4.giphy.com/media/x/giphy.gif" width="250" height="250" alt="${alt}" style="height:auto">`;
+
+  assert.equal(messageText(`<p>nice${emoji} ${custom}</p>`, []), 'nice😎 :parrot:');
+  assert.equal(messageText(`<p>${gif('Cat &amp; Dog GIF (Imagem de GIF)')}</p>${gif('')}`, []), '[gif: Cat & Dog GIF] [gif]');
+  assert.equal(messageText('<p>a<img src="https://example.com/giphy.com/x.png" alt="other"></p>', []), 'a');
 });
 
 test('maps the original sender and time of a forwarded message', () => {
