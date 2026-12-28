@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Forwards a message from `teamscli watch --exec` (JSON on stdin) to an Orca agent.
-// ORCA_NOTIFY_TO: `orca_session_id:<id>`, a terminal handle or `bot:<name>`. ORCA_CLI_COMMAND: the Orca CLI, default `orca`.
+// ORCA_NOTIFY_TO: `orca_session_id:<id>`, a terminal handle or `bot:<name>`. ORCA_CLI_COMMAND: the Orca CLI, default `orca`;
+// on Windows, set it to the full path of `orca.exe`, since a `.cmd` cannot be started this way.
 import { spawnSync } from 'node:child_process';
 import { text } from 'node:stream/consumers';
 

@@ -17,6 +17,7 @@ test('watch asks for a filter, a destination and valid values before any request
   assert.match((await run('--contains', ' ', '--once')).message, /--contains must not be empty/);
   assert.match((await run('--contains', '@bot', '--once', '--interval', '0')).message, /--interval/);
   assert.match((await run('--contains', '@bot', '--once', '--since', 'yesterday')).message, /--since/);
+  assert.match((await run('--contains', '@bot', '--exec', join(home, 'missing.mjs'))).message, /Program not found/);
   const missing = await run('--contains', '@bot', '--once');
   assert.equal(missing.code, 5);
   assert.match(missing.message, /teamscli sync/);
