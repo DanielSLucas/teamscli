@@ -1,10 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Message, MessageFile, Quote, Reaction } from '../models.ts';
 
-/** Columns for `toMessage` from `messages m`; resolves forwarded sender and reaction user names at read time, since people are learned after messages. */
+/**
+ * Columns for `toMessage` from `messages m`; resolves forwarded sender and reaction user names at read time, since people are
+ * learned after messages, and the quoted message's text, since history arrives newest first.
+ */
 export const MESSAGE_COLUMNS = `m.*, (SELECT display_name FROM people WHERE id = m.forwarded_from_id) AS forwarded_from_name,
   (SELECT json_group_object(p.id, p.display_name) FROM people p WHERE p.id IN (
-    SELECT json_extract(u.value, '$.id') FROM json_each(m.reactions) r, json_each(r.value, '$.users') u)) AS reaction_names`;
+    SELECT json_extract(u.value, '$.id') FROM json_each(m.reactions) r, json_each(r.value, '$.users') u)) AS reaction_names,
+  (SELECT q.text FROM messages q WHERE q.conversation_id = m.conversation_id AND q.id = json_extract(m.quote, '$.id')) AS quoted_text`;
 import { transaction } from './database.ts';
 
 export interface MessageFilter {
@@ -209,8 +213,28 @@ export function toMessage(row: Record<string, unknown>): Message {
       ? { senderId: row.forwarded_from_id, senderName: (row.forwarded_from_name as string | null | undefined) ?? null, sentAt: row.forwarded_sent_at as string | null }
       : null,
     reactions: toReactions(row),
-    quote: typeof row.quote === 'string' ? JSON.parse(row.quote) as Quote : null,
+    quote: toQuote(row),
   };
+}
+
+function toQuote(row: Record<string, unknown>): Quote | null {
+  if (typeof row.quote !== 'string') return null;
+  const quote = JSON.parse(row.quote) as Quote;
+  return typeof row.quoted_text === 'string' ? { ...quote, text: restoreUrls(quote.text, row.quoted_text) } : quote;
+}
+
+/**
+ * Teams writes quote previews as plain text with long URLs cut (`https://example.com/au…`); completes them from the quoted message.
+ * URLs that share the same start are matched by position, and stay cut when the two texts do not have the same number of them.
+ */
+function restoreUrls(preview: string, original: string): string {
+  const urls = [...original.matchAll(/https?:\/\/[^\s…]+/g)].map(([url]) => url.replace(url.includes('(') ? /[.,;:!?]+$/ : /[.,;:!?)]+$/, ''));
+  const shown = [...preview.matchAll(/https?:\/\/[^\s…]+/g)];
+  return preview.replace(/(https?:\/\/[^\s…]+)…(?=[\s.,;:!?)]|$)/g, (cut, start: string, offset: number) => {
+    const candidates = urls.filter((url) => url.startsWith(start));
+    const alike = shown.filter(([url]) => url.startsWith(start));
+    return candidates.length === alike.length ? candidates[alike.findIndex((match) => match.index === offset)] ?? cut : cut;
+  });
 }
 
 function toReactions(row: Record<string, unknown>): Reaction[] {

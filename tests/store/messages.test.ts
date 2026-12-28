@@ -133,3 +133,21 @@ test('a reply quote is stored and read back', () => {
   assert.deepEqual(getMessage(db, 'chat-1', 'm1')?.quote, quote);
   assert.equal(getMessage(db, 'chat-1', 'm2')?.quote, null);
 });
+
+test('URLs cut in a quote preview are completed from the quoted message', () => {
+  const db = openDatabase(':memory:');
+  upsertConversations(db, [aConversation({ id: 'chat-1' })]);
+  const read = (original: string, preview: string) => {
+    const quote = { id: 'm0', senderId: null, senderName: null, text: preview };
+    upsertMessages(db, [aMessage({ conversationId: 'chat-1', id: 'm1', quote }), aMessage({ conversationId: 'chat-1', id: 'm0', text: original })]);
+    return getMessage(db, 'chat-1', 'm1')?.quote?.text;
+  };
+  const login = 'https://example.com/auth/callback';
+  const logout = 'https://example.com/auth/logout';
+
+  assert.equal(read(`in: ${login} out: ${logout}.`, 'in: https://example.com/auth… out: https://example.com/auth….'), `in: ${login} out: ${logout}.`);
+  assert.equal(read(`in: ${login} out: ${logout}`, `in: https://example.com/auth… out: ${logout}`), `in: ${login} out: ${logout}`);
+  // Ambiguous or unknown: a cut URL is better than a wrong one.
+  assert.equal(read(`${login} ${logout}`, 'https://example.com/auth…'), 'https://example.com/auth…');
+  assert.equal(read('edited, no link', 'https://example.com/auth…'), 'https://example.com/auth…');
+});
