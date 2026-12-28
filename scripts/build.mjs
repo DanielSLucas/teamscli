@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,4 +22,6 @@ else {
   for (const file of readdirSync(source).filter((name) => name.endsWith('.sql'))) {
     copyFileSync(join(source, file), join(target, file));
   }
+  // `npm link` makes this file executable only once; rebuilding replaces it, and the linked command would stop working.
+  chmodSync(join(dist, 'main.js'), 0o755);
 }
