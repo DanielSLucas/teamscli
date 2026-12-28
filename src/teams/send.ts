@@ -4,6 +4,7 @@ import { listMessages } from './messages.ts';
 import type { Endpoints, TeamsClient } from './client.ts';
 import { escapeHtml, quoteHtml, toTeamsHtml, toTeamsHtmlWithMentions, type PersonMention, type QuotedMessage } from './compose.ts';
 import type { UploadedImage } from './files.ts';
+import type { ImageSize } from './image-size.ts';
 
 export interface SendTextOptions {
   conversationId: string;
@@ -32,7 +33,8 @@ export interface SendAttachmentOptions {
   conversationId: string;
   /** Optional markdown text shown above the attachment. */
   text?: string;
-  image?: UploadedImage & { format: string };
+  /** Without `size`, Teams scales the image to a default size, even a small one. */
+  image?: UploadedImage & { format: string; size: ImageSize | null };
   /** An entry from `uploadFile`. */
   file?: Record<string, unknown>;
   /** Sender name; Teams leaves it empty on attachment messages that do not carry it. */
@@ -42,8 +44,9 @@ export interface SendAttachmentOptions {
 /** Sends an image or file uploaded with `uploadImage` or `uploadFile`. */
 export async function sendAttachment(client: TeamsClient, endpoints: Endpoints, { conversationId, text, image, file, displayName }: SendAttachmentOptions): Promise<{ clientMessageId: string; message: Message | null }> {
   const clientMessageId = newClientMessageId();
+  const size = image?.size ? ` width="${image.size.width}" height="${image.size.height}"` : '';
   const imageHtml = image
-    ? `<p><img src="${escapeHtml(image.url)}" itemtype="http://schema.skype.com/AMSImage" itemscope="${escapeHtml(image.format)}" alt="image" id="x_${escapeHtml(image.id)}" itemid="${escapeHtml(image.id)}"></p>`
+    ? `<p><img src="${escapeHtml(image.url)}" itemtype="http://schema.skype.com/AMSImage" itemscope="${escapeHtml(image.format)}"${size} alt="image" id="x_${escapeHtml(image.id)}" itemid="${escapeHtml(image.id)}"></p>`
     : '';
   await client.json('chatService', `${conversationUrl(endpoints, conversationId)}/messages`, {
     method: 'POST',
