@@ -59,6 +59,22 @@ test('send file sends an image inline through Teams media', async (t) => {
   assert.ok(!fake.calls.some((call) => call.url.includes('sharepoint')));
 });
 
+test('send file keeps a GIF animated', async (t) => {
+  const { home, dir } = setup(t);
+  writeFileSync(join(dir, 'dance.gif'), Buffer.from('47494638396140001400', 'hex'));
+  const fake = authenticatedFetch([
+    { method: 'POST', url: media, status: 201, json: { id: '0-gif' } },
+    { method: 'PUT', url: `${media}/0-gif/content/imgpsh`, status: 201 },
+    { method: 'POST', url: `${chatService}/v1/users/ME/conversations/${encodeURIComponent(chatId)}/messages`, status: 201, json: {} },
+    { url: messagePage(chatId), json: { messages: [], _metadata: {} } },
+  ]);
+
+  const run = await runTestCli(['--store', home, '--account', 'work', 'send', 'file', '--chat', chatId, '--file', join(dir, 'dance.gif')], { env, fetch: fake.fetch });
+
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(sentMessage(fake.calls).content, /src="[^"]*\/0-gif\/views\/imgpsh_fullsize_anim" .* width="64" height="20"/);
+});
+
 test('send file uploads other files to OneDrive and shares them with organization members only', async (t) => {
   const { home, dir } = setup(t);
   writeFileSync(join(dir, 'report.pdf'), 'pdf-bytes');
