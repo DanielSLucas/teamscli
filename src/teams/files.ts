@@ -59,7 +59,8 @@ export async function uploadImage(client: TeamsClient, conversationId: string, n
   const id = created?.id;
   if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new CliError('remote', 'Teams did not create the image.');
   await client.json('media', `${MEDIA_UPLOAD}/v1/objects/${id}/content/imgpsh`, { method: 'PUT', data });
-  return { id, url: `${MEDIA_UPLOAD}/v1/objects/${id}/views/imgo` };
+  // `imgo` is a still JPEG; this other view keeps a GIF animated.
+  return { id, url: `${MEDIA_UPLOAD}/v1/objects/${id}/views/${/\.gif$/i.test(name) ? 'imgpsh_fullsize_anim' : 'imgo'}` };
 }
 
 /**
