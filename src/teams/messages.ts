@@ -132,10 +132,25 @@ function mapForwardedFrom(value: unknown): ForwardedFrom | null {
   return { senderId: context.originalSender, senderName: null, sentAt };
 }
 
-/** Plain text of an HTML or text message, with placeholders for inline images and attached files so they show and can be searched. */
+/** Plain text of an HTML or text message, with emoji and placeholders for images, GIFs and attached files so they show and can be searched. */
 export function messageText(content: string, files: MessageFile[]): string {
-  const text = htmlToText(content.replace(/<img\b[^>]*\bitemtype="http:\/\/schema\.skype\.com\/AMSImage"[^>]*>/gi, ' [image] '));
+  const text = htmlToText(content.replace(/<img\b[^>]*>/gi, imageText));
   return [text, ...files.map((file) => `[file: ${file.name}]`)].filter(Boolean).join(' ');
+}
+
+/** HTML text for an `<img>`: the emoji itself, `:name:` for a custom one, `[image]` or `[gif: <title>]`; other images add nothing. */
+function imageText(tag: string): string {
+  const attribute = (name: string) => new RegExp(`\\s${name}="([^"]*)"`, 'i').exec(tag)?.[1] ?? '';
+  const alt = attribute('alt').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  switch (attribute('itemtype').replace('http://schema.skype.com/', '')) {
+    case 'AMSImage': return ' [image] ';
+    case 'Emoji': return alt;
+    case 'CustomEmoji': return alt && `:${alt}:`;
+  }
+  if (!/^https:\/\/[a-z\d.]*\bgiphy\.com\//i.test(attribute('src'))) return '';
+  // The GIF picker ends the title with a localized note: "Dance GIF (Imagem de GIF)".
+  const title = alt.replace(/\s*\([^()]*GIF[^()]*\)$/, '');
+  return title ? ` [gif: ${title}] ` : ' [gif] ';
 }
 
 function mapFiles(value: unknown): MessageFile[] {

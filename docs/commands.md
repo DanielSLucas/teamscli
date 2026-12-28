@@ -117,6 +117,7 @@ Every command can return `0` on success, `1` for an unexpected internal error an
 - **Changes:** No. Reads local messages and works offline.
 - **Output:** a reply that quotes another message has `quote: { id, senderId, senderName, text }` in `--json`, and its `text` holds only the reply; human output shows the quote on the next line as `↪ Sender: preview`. Teams cuts long URLs in the preview; they are completed from the quoted message when it is stored locally. Replies synced before quotes were stored need `teamscli history fetch --chat ID`.
 - **Links:** `text` keeps link targets: the full URL when Teams shortened the label (`https://example.com/au…`), `label (URL)` when the label is other text. Messages synced before this need `teamscli history fetch --chat ID`.
+- **Emoji and GIFs:** `text` shows received emoji as the character (`😁`), custom emoji as `:name:` and Giphy GIFs as `[gif: title]`. Messages synced before this need `teamscli history fetch --chat ID`.
 - **Exit codes:** `0`, `1`, `2` (also `--unread` with a channel), `5` if the local database does not exist yet.
 
 ### Unread messages
