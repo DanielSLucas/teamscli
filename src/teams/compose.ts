@@ -227,6 +227,7 @@ function withEmotes(html: string, emotes: Emotes): string {
   return html;
 }
 
+// shortcut: the American media host, the only one validated (see MEDIA_UPLOAD in files.ts); recipients in other regions may not load it.
 const EMOTE_MEDIA = 'https://us-prod.asyncgw.teams.microsoft.com/v1/objects';
 
 /** An animated GIF as the Teams GIF picker sends it; accepts a Giphy page or a direct `.gif` address. */

@@ -105,11 +105,16 @@ const command: Command<SendResult> = {
       const client = createTeamsClient({ fetch: ctx.fetch, session });
       const endpoints = await session.endpoints();
       let emotes: Emotes = new Map();
-      if (emoteNames(messageText).some((name) => !images.some((image) => image.name === name))) {
+      const names = emoteNames(messageText);
+      if (names.some((name) => !images.some((image) => image.name === name))) {
         try {
-          emotes = await fetchCustomEmoji(client, endpoints);
+          const custom = await fetchCustomEmoji(client, endpoints);
+          // Only names `emoteNames` accepts: an emoji called `30` must not replace part of `10:30:45`.
+          emotes = new Map(names.flatMap((name) => custom.has(name) ? [[name, custom.get(name)!]] : []));
+          const unknown = names.filter((name) => !custom.has(name) && !images.some((image) => image.name === name));
+          if (unknown.length > 0) ctx.log(`Not a custom emoji of your organization, sent as text: ${unknown.map((name) => `:${name}:`).join(' ')}`);
         } catch (error) {
-          if (!(error instanceof CliError) || error.code !== 'remote') throw error;
+          if (!(error instanceof CliError) || (error.code !== 'remote' && error.code !== 'rate_limited')) throw error;
           ctx.log('Could not read the custom emoji of your organization; their names are sent as text.');
         }
       }

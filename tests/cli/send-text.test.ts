@@ -396,6 +396,12 @@ test('send text uploads --emote images and resolves the organization emoji', asy
   assert.match(body.content, /^<p><img alt="cat" itemid="cat;0-cat"[^>]*> <img alt="parrot" itemid="parrot;0-parrot"[^>]*> :old:<\/p>$/);
   assert.deepEqual(body.amsreferences, ['0-cat']);
 
+  assert.match(run.stderr, /sent as text: :old:/);
+
+  const time = authenticatedFetch([{ url: metadata, json: { categories: [{ emoticons: [{ documentId: '0-30', shortcuts: ['30'], isDeleted: false }] }] } }, post, page]);
+  await runTestCli([...args, 'at 10:30:45 :old:'], { env, fetch: time.fetch });
+  assert.equal((chatCalls(time.calls)[0]?.body as { content: string }).content, '<p>at 10:30:45 :old:</p>');
+
   const offline = authenticatedFetch([{ url: metadata, status: 500 }, post, page]);
   const literal = await runTestCli([...args, 'hi :parrot:'], { env, fetch: offline.fetch });
   assert.equal(literal.code, 0, literal.stderr);
