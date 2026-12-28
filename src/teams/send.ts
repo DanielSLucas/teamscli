@@ -3,6 +3,7 @@ import type { Message } from '../models.ts';
 import { listMessages } from './messages.ts';
 import type { Endpoints, TeamsClient } from './client.ts';
 import { escapeHtml, quoteHtml, toTeamsHtml, toTeamsHtmlWithMentions, type PersonMention, type QuotedMessage } from './compose.ts';
+import type { Emotes } from './emotes.ts';
 import type { UploadedImage } from './files.ts';
 import type { ImageSize } from './image-size.ts';
 
@@ -13,15 +14,20 @@ export interface SendTextOptions {
   text: string;
   quote?: QuotedMessage;
   mentions?: PersonMention[];
+  /** Emotes written as `:name:` in `text`. */
+  emotes?: Emotes;
+  /** Media ids of the emotes uploaded for this message with `uploadImage`. */
+  uploads?: string[];
 }
 
-export async function sendText(client: TeamsClient, endpoints: Endpoints, { conversationId, replyTo, channelPost, text, quote, mentions }: SendTextOptions): Promise<{ clientMessageId: string; message: Message | null }> {
+export async function sendText(client: TeamsClient, endpoints: Endpoints, { conversationId, replyTo, channelPost, text, quote, mentions, emotes, uploads }: SendTextOptions): Promise<{ clientMessageId: string; message: Message | null }> {
   const clientMessageId = newClientMessageId();
   const targetId = replyTo === undefined ? conversationId : `${conversationId};messageid=${replyTo}`;
   await client.json('chatService', `${conversationUrl(endpoints, targetId)}/messages`, {
     method: 'POST',
     body: {
-      ...messageBody(text, clientMessageId, quote, mentions),
+      ...messageBody(text, clientMessageId, quote, mentions, emotes),
+      ...(uploads?.length ? { amsreferences: uploads } : {}),
       ...(channelPost && replyTo === undefined ? { postType: 'Standard' } : {}),
     },
   });
@@ -129,10 +135,10 @@ async function firstMessage(
   return page.value?.messages.find(matches) ?? null;
 }
 
-function messageBody(text: string, clientMessageId: string, quote?: QuotedMessage, mentions?: PersonMention[]) {
-  const composed = mentions?.length ? toTeamsHtmlWithMentions(text, mentions) : null;
+function messageBody(text: string, clientMessageId: string, quote?: QuotedMessage, mentions?: PersonMention[], emotes?: Emotes) {
+  const composed = mentions?.length ? toTeamsHtmlWithMentions(text, mentions, emotes) : null;
   return {
-    content: `${quote ? quoteHtml(quote) : ''}${composed?.content ?? toTeamsHtml(text)}`,
+    content: `${quote ? quoteHtml(quote) : ''}${composed?.content ?? toTeamsHtml(text, emotes)}`,
     messagetype: 'RichText/Html',
     contenttype: 'text',
     clientmessageid: clientMessageId,

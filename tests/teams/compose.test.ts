@@ -64,3 +64,19 @@ test('fenced code keeps its text escaped, with a language and an id per block', 
 test('text derived from tables and headings keeps words apart', () => {
   assert.equal(htmlToText(toTeamsHtml('# T\n| A | B |\n|---|---|\n| c | d |')), 'T A B c d');
 });
+
+test('emotes replace their :name: in prose only', () => {
+  const emotes = new Map([['cat', '0-cat'], ['parrot', '0-parrot']]);
+  const img = (name: string) => `<img alt="${name}" itemid="${name};0-${name}" itemtype="http://schema.skype.com/CustomEmoji" src="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-${name}/views/imgt2_anim" style="width:20px; height:20px">`;
+  assert.equal(toTeamsHtml('**done :cat:** :parrot::cat:', emotes), `<p><strong>done ${img('cat')}</strong> ${img('parrot')}${img('cat')}</p>`);
+  assert.equal(toTeamsHtml('- a :cat:', emotes), `<ul><li>a ${img('cat')}</li></ul>`);
+  assert.equal(toTeamsHtml('`:cat:` :dog: 10:30:45 https://example.com/:cat:', emotes),
+    '<p><code>:cat:</code> :dog: 10:30:45 <a href="https://example.com/:cat">https://example.com/:cat</a>:</p>');
+});
+
+test('a markdown image shows a Giphy GIF, and only from Giphy', () => {
+  const img = (src: string, alt: string) => `<p><img src="${src}" width="250" alt="${alt}" style="height:auto; margin-top:4px; max-width:100%"></p>`;
+  assert.equal(toTeamsHtml('![Eyes "x"](https://media4.giphy.com/media/abc123/giphy.gif)'), img('https://media4.giphy.com/media/abc123/giphy.gif', 'Eyes &quot;x&quot;'));
+  assert.equal(toTeamsHtml('![](https://giphy.com/gifs/funny-cat-abc123)'), img('https://media.giphy.com/media/abc123/giphy.gif', 'GIF'));
+  assert.doesNotMatch(toTeamsHtml('![x](https://example.com/a.gif) ![x](https://giphy.com.example.com/a.gif)'), /<img/);
+});

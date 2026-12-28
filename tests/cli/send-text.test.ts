@@ -368,6 +368,44 @@ test('send text fills a missing senderName from the local self person record', a
   assert.equal(JSON.parse(run.stdout).data.senderName, 'Stored Self');
 });
 
+test('send text uploads --emote images and resolves the organization emoji', async (t) => {
+  const home = signedInHome();
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const chatId = 'chat-emote';
+  seed(home, [aConversation({ id: chatId, title: 'Example group' })]);
+  const image = join(home, 'my cat.GIF');
+  writeFileSync(image, 'gif-bytes');
+  const media = 'https://us-api.asm.skype.com/v1/objects';
+  const post = { method: 'POST', url: `${chatService}/v1/users/ME/conversations/${chatId}/messages`, status: 201, json: {} };
+  const page = { url: messagePage(chatId), json: { messages: [], _metadata: {} } };
+  const metadata = /\/api\/v1\/customemoji\/metadata$/;
+  const fake = authenticatedFetch([
+    { url: metadata, json: { categories: [{ emoticons: [
+      { documentId: '0-parrot', shortcuts: ['parrot'], isDeleted: false },
+      { documentId: '0-old', shortcuts: ['old'], isDeleted: true },
+    ] }] } },
+    { method: 'POST', url: media, status: 201, json: { id: '0-cat' } },
+    { method: 'PUT', url: `${media}/0-cat/content/imgpsh`, status: 201 },
+    post, page,
+  ]);
+  const args = ['--store', home, '--account', 'work', '--json', 'send', 'text', '--chat', chatId];
+
+  const run = await runTestCli([...args, '--emote', `cat=${image}`, ':cat: :parrot: :old:'], { env, fetch: fake.fetch });
+  assert.equal(run.code, 0, run.stderr);
+  const body = chatCalls(fake.calls)[0]?.body as { content: string; amsreferences: string[] };
+  assert.match(body.content, /^<p><img alt="cat" itemid="cat;0-cat"[^>]*> <img alt="parrot" itemid="parrot;0-parrot"[^>]*> :old:<\/p>$/);
+  assert.deepEqual(body.amsreferences, ['0-cat']);
+
+  const offline = authenticatedFetch([{ url: metadata, status: 500 }, post, page]);
+  const literal = await runTestCli([...args, 'hi :parrot:'], { env, fetch: offline.fetch });
+  assert.equal(literal.code, 0, literal.stderr);
+  assert.match(literal.stderr, /sent as text/);
+
+  const unused = await runTestCli([...args, '--emote', `cat=${image}`, 'no emote'], { env, fetch: authenticatedFetch([]).fetch });
+  assert.equal(unused.code, 2);
+  assert.match(unused.stdout, /does not contain :cat:/);
+});
+
 function signedInHome(): string {
   const home = mkdtempSync(join(tmpdir(), 'teamscli-send-'));
   mkdirSync(join(home, 'accounts', 'work'), { recursive: true });
